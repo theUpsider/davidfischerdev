@@ -47,7 +47,7 @@ export default function PrivacyPage() {
       <section>
         <h2>1. Controller</h2>
         <p>
-          David Fischer, 87439 Kempten, Germany — <a href="mailto:theupsider@gmx.de">theupsider@gmx.de</a>.
+          David Fischer, 87435 Kempten, Germany — <a href="mailto:theupsider@gmx.de">theupsider@gmx.de</a>.
         </p>
       </section>
 

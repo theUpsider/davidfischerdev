@@ -48,7 +48,7 @@ export default function TermsPage() {
         <h2>1. Scope and provider</h2>
         <p>
           These Terms govern the use of the Discord application &quot;Augustus&quot; (the &quot;Bot&quot;), provided by
-          David Fischer, 87439 Kempten, Germany (&quot;we&quot;, &quot;us&quot;). They apply only to the Bot, not to the
+          David Fischer, 87435 Kempten, Germany (&quot;we&quot;, &quot;us&quot;). They apply only to the Bot, not to the
           website davidfischer.dev or any other service. By using the Bot you accept these Terms. This acceptance is not
           a data-protection consent; where we need consent, we obtain it separately and it can be withdrawn.
         </p>
