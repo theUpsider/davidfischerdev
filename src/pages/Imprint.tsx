@@ -45,7 +45,7 @@ const Imprint = () => {
             The controller within the meaning of the General Data Protection Regulation (GDPR) for this website and for
             the applications operated under its subdomains is:
           </p>
-          <p>David Fischer, Westendstraße 15, 87439 Kempten, Germany - theupsider@gmx.de</p>
+          <p>David Fischer, Bahnhofstraße 15, 87435 Kempten, Germany - theupsider@gmx.de</p>
         </section>
 
         <section>
@@ -179,7 +179,7 @@ const Imprint = () => {
             at:
           </p>
           <p>Email: theupsider@gmx.de</p>
-          <p>Address: Westendstraße 15, 87439 Kempten, Germany</p>
+          <p>Address: Bahnhofstraße 15, 87435 Kempten, Germany</p>
         </section>
 
         <section>
@@ -216,7 +216,7 @@ const Imprint = () => {
               <strong>Contact:</strong> theupsider@gmx.de
             </li>
             <li>
-              <strong>Address:</strong> Westendstraße 15, 87439 Kempten, Germany
+              <strong>Address:</strong> Bahnhofstraße 15, 87435 Kempten, Germany
             </li>
             <li>
               <strong>This website:</strong> no forms, no accounts, no analytics, no advertising, no tracking.
