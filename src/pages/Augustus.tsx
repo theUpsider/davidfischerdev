@@ -22,12 +22,8 @@ const Augustus = () => {
           Most of its output comes from autonomous agents. Augustus hands the parts of a task to agents and collects
           their results. The results are reviewed before they reach me.
         </p>
-        <p>Errors happen. A figure, a date or a quotation can be wrong even after a review.</p>
+        <p>A figure, a date or a quotation can be wrong even after a review.</p>
         <p>Treat anything Augustus writes as a first draft from a careful assistant.</p>
-        <p>
-          For anything that matters, the fastest route is to reach me directly:{' '}
-          <a href="/contact">contact page</a>.
-        </p>
       </div>
     )
 
@@ -59,7 +55,7 @@ const Augustus = () => {
               borderRadius: '4px'
             }}>
             <h3>Check</h3>
-            <p>A figure or a date is worth a look at its source, or a question to me.</p>
+            <p>Check figures and dates against the source, or ask me.</p>
           </div>
 
           <div
@@ -70,8 +66,8 @@ const Augustus = () => {
             }}>
             <h3>Escalate</h3>
             <p>
-              For decisions and anything official, contact me. Augustus is a helper and does not commit me to
-              anything.
+              For decisions and anything official, contact me:{' '}
+              <a href="/contact">contact page</a>.
             </p>
           </div>
 
@@ -82,7 +78,7 @@ const Augustus = () => {
               borderRadius: '4px'
             }}>
             <h3>Limits</h3>
-            <p>Augustus has no opinions of its own and does not act as me. It prepares work; the decisions stay with me.</p>
+            <p>Augustus has no opinions of its own. It prepares work, and the decisions stay with me.</p>
           </div>
         </div>
       </div>
