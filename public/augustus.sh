@@ -82,16 +82,21 @@ MODE="join"
 SERVICE="auto"
 SERVICE_RESOLVED=""
 RECONFIGURE="no"
-SESSION_HOST="no"
+SESSION_HOST="yes"
+SESSION_HOST_EXPLICIT="no"
 DO_TOOLS="yes"
 DO_ENROLL="yes"
-WITH_EXTRA_TOOLS="no"
+WITH_EXTRA_TOOLS="yes"
 ASSUME_YES="no"
 OPENCLAW_VERSION="${ENROLL_OPENCLAW_VERSION:-$DEFAULT_OPENCLAW_VERSION}"
 TOOL_FORCE="${ENROLL_TOOL_FORCE:-0}"
 SKIP_TAILSCALE="no"
 TAILSCALE_WAIT="${ENROLL_TAILSCALE_WAIT:-600}"
-ALL_COMMANDS="no"
+ALL_COMMANDS="yes"
+ALL_COMMANDS_EXPLICIT="no"
+SURFACE_PREP_CHANGED="no"
+FG_LOG=""
+SURFACE_T0=""
 SECRET_FILE=""
 CHECK_REACH="yes"
 CHECK_REACH_REASON=""
@@ -109,6 +114,15 @@ node-enroll.sh -- enrol this Linux device as an OpenClaw node of the 'black' gat
 
 Usage: node-enroll.sh [options]
 
+DEFAULT = FULL CONTROL. Enrolling without opt-out flags installs the extra
+CLIs (codex/claude/opencode/oh-my-opencode), advertises the FULL command
+surface (--all-commands) and hosts worker sessions (--session-host). That
+default surface allows shell execution (system.run), file access and
+Codex/Claude sessions on this device -- it is intended for David's OWN devices.
+Hinweis: Die Default-Surface erlaubt Shell (system.run), Dateizugriff und
+Codex-/Claude-Sessions -- gedacht fuer Davids eigene Geraete.
+For a locked-down device, pass: --no-extra-tools --safe-commands --no-session-host
+
   --mode join|token        Enrollment path (default: join).
                            join  = admin-minted join URL (recommended; approves
                                    device + first surface). ONLY the form
@@ -122,18 +136,26 @@ Usage: node-enroll.sh [options]
   --service                Install as a background user service
   --no-service             Run in the foreground (explicit opt-in; no service)
   --reconfigure            Explicitly reinstall when a node already exists
-  --session-host           Consent to host worker sessions (join path only)
+  --session-host           (DEFAULT) Consent to host worker sessions (join path only)
+  --no-session-host        Opt out of worker-session hosting
   --gateway-url URL        Authoritative gateway endpoint (default
                            https://black.tail83a750.ts.net)
   --lan                    Use the LAN endpoint http://192.168.178.43:18789
   --no-reachability-check  Skip the transport reachability probe (explicit opt-out)
   --openclaw-version V     openclaw CLI version to install (default: black's version)
-  --with-extra-tools       Also install codex/claude/opencode/oh-my-opencode
-                           (optional; default off -- smaller supply-chain surface)
+  --with-extra-tools       (DEFAULT) Install codex/claude/opencode/oh-my-opencode
+                           and prepare the node-side codex plugin + CLI PATH
+  --no-extra-tools         Skip those CLIs and the node-side codex/PATH
+                           preparation (smaller supply-chain surface; the Codex
+                           node surface is then NOT advertised)
   --tools-only             Install tools, do not enrol
   --enroll-only            Enrol, do not install tools
-  --commands IDS           Exact node command allowlist, comma-separated (repeatable)
-  --all-commands           Advertise the full default command surface
+  --commands IDS           Exact node command allowlist, comma-separated
+                           (repeatable); narrows the surface from the default
+  --all-commands           (DEFAULT) Advertise the full default command surface
+  --safe-commands          Opt out: advertise only the base surface. Narrower,
+                           but Codex/Claude node commands and other plugin
+                           commands are then absent
   --skip-tailscale         Do not install or connect Tailscale (needed only for *.ts.net)
   --tailscale-wait SECONDS Wait up to SECONDS for the Tailnet (default 600)
   --yes                    Do not ask for confirmation
@@ -166,7 +188,8 @@ while [ "$#" -gt 0 ]; do
     --service)         SERVICE="yes"; shift ;;
     --no-service)      SERVICE="no"; shift ;;
     --reconfigure)     RECONFIGURE="yes"; shift ;;
-    --session-host)    SESSION_HOST="yes"; shift ;;
+    --session-host)    SESSION_HOST="yes"; SESSION_HOST_EXPLICIT="yes"; shift ;;
+    --no-session-host) SESSION_HOST="no"; shift ;;
     --gateway-url)     need2 "$@"; GATEWAY_URL="$2"; shift 2 ;;
     --gateway-url=*)   GATEWAY_URL="$(printf '%s' "$1" | cut -d= -f2-)"; shift ;;
     --lan)             GATEWAY_URL="$LAN_GATEWAY_URL"; shift ;;
@@ -174,11 +197,13 @@ while [ "$#" -gt 0 ]; do
     --openclaw-version)   need2 "$@"; OPENCLAW_VERSION="$2"; shift 2 ;;
     --openclaw-version=*) OPENCLAW_VERSION="$(printf '%s' "$1" | cut -d= -f2-)"; shift ;;
     --with-extra-tools) WITH_EXTRA_TOOLS="yes"; shift ;;
+    --no-extra-tools)  WITH_EXTRA_TOOLS="no"; shift ;;
     --tools-only)      DO_ENROLL="no"; shift ;;
     --enroll-only)     DO_TOOLS="no"; shift ;;
-    --commands)        need2 "$@"; COMMANDS+=("$2"); shift 2 ;;
-    --commands=*)      COMMANDS+=("$(printf '%s' "$1" | cut -d= -f2-)"); shift ;;
-    --all-commands)    ALL_COMMANDS="yes"; shift ;;
+    --commands)        need2 "$@"; COMMANDS+=("$2"); ALL_COMMANDS="no"; shift 2 ;;
+    --commands=*)      COMMANDS+=("$(printf '%s' "$1" | cut -d= -f2-)"); ALL_COMMANDS="no"; shift ;;
+    --all-commands)    ALL_COMMANDS="yes"; ALL_COMMANDS_EXPLICIT="yes"; shift ;;
+    --safe-commands)   ALL_COMMANDS="no"; ALL_COMMANDS_EXPLICIT="no"; shift ;;
     --skip-tailscale)  SKIP_TAILSCALE="yes"; shift ;;
     --tailscale-wait)  need2 "$@"; TAILSCALE_WAIT="$2"; shift 2 ;;
     --tailscale-wait=*) TAILSCALE_WAIT="$(printf '%s' "$1" | cut -d= -f2-)"; shift ;;
@@ -196,11 +221,15 @@ fi
 case "$MODE" in join|token) ;; *) die "--mode muss join oder token sein (erhalten: $MODE).";; esac
 [ -n "$DISPLAY_NAME" ] || die "--display-name darf nicht leer sein."
 case "$TAILSCALE_WAIT" in ''|*[!0-9]*) die "--tailscale-wait muss eine Sekundenzahl sein.";; esac
-if [ "$ALL_COMMANDS" = "yes" ] && [ "${#COMMANDS[@]}" -gt 0 ]; then
+if [ "$ALL_COMMANDS_EXPLICIT" = "yes" ] && [ "${#COMMANDS[@]}" -gt 0 ]; then
   die "--all-commands und --commands schliessen sich aus."
 fi
 if [ "$MODE" = "token" ] && [ "$SESSION_HOST" = "yes" ]; then
-  die "--session-host ist im Token-Modus nicht unterstuetzt (bewusst: kein stilles Ignorieren)."
+  if [ "$SESSION_HOST_EXPLICIT" = "yes" ]; then
+    die "--session-host ist im Token-Modus nicht unterstuetzt (bewusst: kein stilles Ignorieren)."
+  fi
+  warn "Token-Modus: Session-Hosting wird nicht unterstuetzt -- SESSION_HOST=no (der Default 'yes' gilt fuer den Join-Pfad)."
+  SESSION_HOST="no"
 fi
 
 # ---- Endpoint (ein autoritativer Host/Port/TLS) ----
@@ -692,6 +721,7 @@ enroll_join() {
   local svc="$SERVICE_RESOLVED"
   if [ "$svc" = "yes" ]; then args+=(--service); fi
   local logf="$dir/connect.log"
+  FG_LOG="$logf"
   log "Starte openclaw connect ..."
   local rc=0
   if [ "$svc" = "yes" ]; then
@@ -785,6 +815,145 @@ print_next_steps() {
   echo "[enroll] ---------------------------------------------------------------" >&2
 }
 
+# ---- Node-Surface: codex-Plugin, CLI-PATH, Verifikation ----
+# codex.exec-server.stdio.v1 ist ein Node-Host-Kommando der codex-Extension und
+# wird nur deklariert, wenn das codex-Plugin auf dem NODE aktiv ist (kein
+# isAvailable-Gate). In stock-openclaw (npm) ist es NICHT gebundelt -> offizielles
+# Plugin @openclaw/codex installieren. anthropic.claude.terminal.start.v1 /
+# cap claude-sessions erscheint nur, wenn 'claude' im Node-Host-Env aufloesbar ist.
+# Darum: Plugin sichern und die CLIs ueber den Standard-PATH sichtbar machen.
+resolvable_min() {
+  env PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    sh -c 'command -v "$1" >/dev/null 2>&1' sh "$1"
+}
+
+codex_plugin_state() {
+  # enabled | disabled | absent  (node-lokale Plugin-Registry)
+  openclaw plugins list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){process.stdout.write("absent");process.exit(0)}const p=(j.plugins||[]).find(x=>x&&x.id==="codex");process.stdout.write(!p?"absent":(p.enabled===false?"disabled":"enabled"));});' 2>/dev/null || printf 'absent'
+}
+codex_plugin_enabled() { [ "$(codex_plugin_state)" = "enabled" ]; }
+
+ensure_codex_in_allow() {
+  local cur rc=0 add
+  cur="$(openclaw config get plugins.allow --json 2>/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] || return 0
+  add="$(printf '%s' "$cur" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v;try{v=JSON.parse(s)}catch(e){process.exit(0)}if(!Array.isArray(v)||v.length===0)process.exit(0);if(v.some(x=>String(x).toLowerCase()==="codex"))process.exit(0);process.stdout.write(JSON.stringify([...new Set([...v.map(String),"codex"])]));});')" || true
+  [ -n "$add" ] || return 0
+  warn "plugins.allow ist restriktiv und enthaelt 'codex' nicht -- ergaenze es."
+  openclaw config set plugins.allow "$add" --strict-json >/dev/null 2>&1 || warn "plugins.allow konnte nicht ergaenzt werden -- 'codex' bitte manuell aufnehmen."
+}
+
+ensure_codex_plugin() {
+  command -v openclaw >/dev/null 2>&1 || return 1
+  local st
+  st="$(codex_plugin_state)"
+  if [ "$st" = "enabled" ]; then
+    log "codex-Plugin ist auf dem Node aktiv."
+    return 0
+  fi
+  if [ "$st" = "disabled" ]; then
+    log "Aktiviere codex-Plugin auf dem Node (openclaw plugins enable codex) ..."
+    openclaw plugins enable codex >/dev/null 2>&1 || warn "openclaw plugins enable codex fehlgeschlagen."
+  else
+    log "codex-Plugin ist in diesem openclaw-Build nicht enthalten -- installiere das offizielle Plugin @openclaw/codex ..."
+    openclaw plugins install @openclaw/codex >/dev/null 2>&1 || warn "Installation von @openclaw/codex fehlgeschlagen (Registry/Netz?)."
+  fi
+  ensure_codex_in_allow
+  st="$(codex_plugin_state)"
+  case "$st" in
+    enabled) SURFACE_PREP_CHANGED="yes"; log "codex-Plugin aktiv -- codex.exec-server.stdio.v1 kann deklariert werden."; return 0 ;;
+    disabled) warn "codex-Plugin weiterhin deaktiviert (plugins.allow?) -- 'codex.exec-server.stdio.v1' wird fehlen."; return 1 ;;
+    *) warn "codex-Plugin nicht verfuegbar -- 'codex.exec-server.stdio.v1' wird fehlen. Abhilfe: 'openclaw plugins install @openclaw/codex' auf dem Node."; return 1 ;;
+  esac
+}
+
+ensure_node_cli_path() {
+  local b="$1" src dst cur
+  command -v "$b" >/dev/null 2>&1 || { warn "'$b' ist nicht installiert -- im Dienst-Kontext nicht aufloesbar."; return 1; }
+  if resolvable_min "$b"; then
+    log "'$b' ist bereits auf dem Standard-PATH sichtbar."
+    return 0
+  fi
+  src="$(readlink -f "$(command -v "$b")" 2>/dev/null || command -v "$b")"
+  dst="/usr/local/bin/$b"
+  if [ -L "$dst" ]; then
+    cur="$(readlink -f "$dst" 2>/dev/null || true)"
+    [ "$cur" = "$src" ] && { log "'$b' ist bereits via $dst verlinkt."; return 0; }
+  elif [ -e "$dst" ]; then
+    warn "$dst existiert bereits als regulaere Datei -- nicht ueberschrieben."
+    return 1
+  fi
+  log "Setze Symlink $dst -> $src (Sichtbarkeit im systemd-Dienst-Kontext)."
+  if sudo_preflight && as_root ln -sfn "$src" "$dst"; then
+    SURFACE_PREP_CHANGED="yes"
+    log "'$b' ist jetzt ueber den Standard-PATH aufloesbar."
+    return 0
+  fi
+  warn "Symlink $dst konnte nicht gesetzt werden -- '$b' bleibt evtl. nur im Shell-Kontext sichtbar."
+  return 1
+}
+
+node_prep_surface() {
+  if [ "$WITH_EXTRA_TOOLS" != "yes" ]; then
+    warn "Zusatz-Tools deaktiviert (--no-extra-tools): codex-Plugin und CLI-PATH werden NICHT vorbereitet;"
+    warn "die Codex-/Claude-Node-Surface bleibt unvollstaendig (kein codex.exec-server.stdio.v1)."
+    return 0
+  fi
+  command -v openclaw >/dev/null 2>&1 || { warn "openclaw fehlt -- Node-Surface-Vorbereitung uebersprungen."; return 0; }
+  log "--- Node-Surface vorbereiten (codex-Plugin + CLI-PATH) ---"
+  ensure_codex_plugin || true
+  ensure_node_cli_path codex || true
+  ensure_node_cli_path claude || true
+}
+
+advertised_surface() {
+  local line=""
+  if [ "$SERVICE_RESOLVED" = "yes" ] && command -v journalctl >/dev/null 2>&1 && [ -n "$SURFACE_T0" ]; then
+    line="$(journalctl --user --no-pager -o cat --since "$SURFACE_T0" 2>/dev/null | grep -F 'node-host: advertised commands:' | tail -1 || true)"
+  fi
+  if [ -z "$line" ] && [ -n "$FG_LOG" ] && [ -f "$FG_LOG" ]; then
+    line="$(grep -F 'node-host: advertised commands:' "$FG_LOG" 2>/dev/null | tail -1 || true)"
+  fi
+  [ -n "$line" ] || return 1
+  printf '%s' "${line##*node-host: advertised commands: }"
+}
+
+node_surface_verify() {
+  log "--- Node-Surface verifizieren (nach der Installation) ---"
+  local surf codex_cmd="unknown" claude_cmd="unknown"
+  if surf="$(advertised_surface)"; then
+    case "$surf" in *codex.exec-server.stdio.v1*) codex_cmd="yes" ;; *) codex_cmd="no" ;; esac
+    case "$surf" in *anthropic.claude.terminal.start.v1*) claude_cmd="yes" ;; *) claude_cmd="no" ;; esac
+    log "Der Node deklariert (advertised commands): $surf"
+    log "Abgeleitete Caps: codex.exec-server=$codex_cmd, claude-sessions=$claude_cmd."
+  else
+    warn "Advertised-Surface-Zeile lokal nicht gefunden (journalctl/Foreground-Log) -- pruefe die Voraussetzungen:"
+    if codex_plugin_enabled; then codex_cmd="yes-expected"; else codex_cmd="no"; fi
+    if resolvable_min claude; then claude_cmd="yes-expected"; else claude_cmd="no"; fi
+    log "codex-Plugin aktiv: $codex_cmd | claude im Standard-PATH: $claude_cmd"
+  fi
+  case "$codex_cmd" in
+    yes|yes-expected) log "OK: codex.exec-server.stdio.v1 ist/sollte deklariert sein." ;;
+    *) warn "WARNUNG -- unvollstaendige Surface: codex.exec-server.stdio.v1 fehlt."
+       warn "  Ursache: codex-Plugin auf dem Node nicht aktiv/installiert."
+       warn "  Abhilfe: 'openclaw plugins install @openclaw/codex' (bzw. 'openclaw plugins enable codex'), dann neu deklarieren ('openclaw node restart' / --reconfigure)." ;;
+  esac
+  case "$claude_cmd" in
+    yes|yes-expected) log "OK: anthropic.claude.terminal.start.v1 (cap claude-sessions) ist/sollte deklariert sein." ;;
+    *)
+      if [ "$WITH_EXTRA_TOOLS" = "yes" ]; then
+        warn "WARNUNG -- claude-sessions fehlt trotz Extra-Tools: 'claude' ist im Dienst-Kontext nicht aufloesbar."
+        warn "  Abhilfe: 'claude' installieren/reparieren (npm i -g @anthropic-ai/claude-code), PATH/Symlink pruefen, dann neu deklarieren."
+      else
+        warn "Hinweis: claude-sessions wird nicht deklariert (--no-extra-tools, kein claude installiert)."
+      fi ;;
+  esac
+  log "Gateway-Seite (main/Operator) -- autoritative Deklaration und Freigabe:"
+  log "  openclaw nodes status"
+  log "  openclaw nodes describe --node <name-oder-id>   # muss 'codex.exec-server.stdio.v1' zeigen"
+  log "  Bei Surface-Erweiterung: openclaw nodes pending && openclaw nodes approve <nodeRequestId>"
+}
+
 resolve_service_mode() {
   if [ "$SERVICE" = "auto" ]; then
     if have_systemd; then SERVICE_RESOLVED="yes"
@@ -807,6 +976,7 @@ main() {
   fi
   if [ "$DO_ENROLL" = "yes" ]; then
     command -v openclaw >/dev/null 2>&1 || die "openclaw CLI nicht gefunden (zuerst --tools-only ausfuehren)."
+    node_prep_surface
     resolve_service_mode
     if [ "$ALL_COMMANDS" = "yes" ]; then EXPECT_SURFACE="all"; EXPECT_COMMANDS=""
     elif [ "${#COMMANDS[@]}" -gt 0 ]; then EXPECT_SURFACE="list"; EXPECT_COMMANDS="$(IFS=,; echo "${COMMANDS[*]}")"
@@ -820,6 +990,10 @@ main() {
       none) log "Kein bestehender Node gefunden -- frische Enrollment." ;;
       skip)
         log "Passender, gesunder Node vorhanden -- ueberspringe Enrollment (kein Geheimnis noetig)."
+        if [ "$SURFACE_PREP_CHANGED" = "yes" ]; then
+          warn "Surface-Vorbereitung hat den Node veraendert (codex-Plugin/PATH); der laufende Dienst deklariert das erst nach einem Neustart."
+          warn "Neu deklarieren: 'openclaw node restart' -- das aendert die Command-Surface (Gateway: 'openclaw nodes approve <id>')."
+        fi
         print_next_steps
         log "$PROG: Fertig."
         return 0 ;;
@@ -838,6 +1012,7 @@ main() {
       case "$a" in j|J|y|Y) ;; *) die "Abgebrochen." ;; esac
     fi
     prompt_secret
+    SURFACE_T0="$(date '+%Y-%m-%d %H:%M:%S')"
     if [ "$MODE" = "join" ]; then
       enroll_join
     else
@@ -848,6 +1023,7 @@ main() {
     fi
     secret=""
     print_status_summary
+    node_surface_verify
     print_next_steps
   fi
   log "$PROG: Fertig."
