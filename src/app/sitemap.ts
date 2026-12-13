@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/contact',
     '/projects',
     '/research',
+    '/augustus',
     '/projects/major-system',
     '/imprint',
     '/discordbot/terms',
