@@ -138,6 +138,35 @@ services:
       start_period: 40s
 ```
 
+## Install Scripts
+
+`public/augustus.sh` is the node-onboarding installer for the operator's own Linux devices.
+Files under `public/` are served verbatim from the site root, so the script can be piped straight into a shell:
+
+```bash
+curl -fsSL https://davidfischer.dev/augustus.sh | bash
+```
+
+Purpose: enrol a fresh device as a node of the `black` OpenClaw gateway and install the standard toolset in one step.
+Intended for the operator's own hardware only. The script carries no credentials: its default gateway URL is the Tailscale
+name `https://black.tail83a750.ts.net`, `--lan` selects an opt-in RFC1918 LAN endpoint, and the remaining hostnames are
+vendor download hosts.
+
+The default mode ("join") needs a join URL minted by the gateway administrator (`https://<gateway-host>/j/<code>`);
+`--mode token` uses a shared gateway token instead. The 2026-12-13 revision recognises a fresh device as "no existing
+node" instead of aborting, and reads its enrolment prompts (confirmation, join URL, sudo password) from `/dev/tty` when stdin is not a
+TTY - which is what makes the piped invocation above work.
+
+Prerequisite of the piped one-liner: the package and Tailscale steps run a non-interactive sudo preflight
+(`sudo -n true`). Where sudo needs a password, the prompt is read from `/dev/tty` (`sudo -v </dev/tty`), so the piped
+invocation stays interactive; with no terminal at all the run stops with guidance ("kein Terminal (/dev/tty)") instead
+of consuming the piped script text. Passwordless sudo is the route for fully unattended runs.
+
+Source of truth: `ops/node-enroll.sh` in the private ops workspace (maintained by the ops lane). The published copy is
+byte-identical to that source: `sha256 3b440ad16eb4b58c7489d9bcf568978240236c1d198821e971dd81ae6128e20a`, 42374 bytes, 855 lines.
+
+(`public/install.sh` is the older sibling: a Debian desktop bootstrap script, served the same way.)
+
 ## Troubleshooting
 
 ### Recent Fixes (2025-08-07)
