@@ -157,13 +157,21 @@ The default mode ("join") needs a join URL minted by the gateway administrator (
 node" instead of aborting, and reads its enrolment prompts (confirmation, join URL, sudo password) from `/dev/tty` when stdin is not a
 TTY - which is what makes the piped invocation above work.
 
+The current revision defaults to full control on the enrolled device: it installs the extra CLIs
+(`codex`/`claude`/`opencode`/`oh-my-opencode`), advertises the full node command surface and hosts worker sessions.
+That default surface allows shell execution (`system.run`), file access and Codex/Claude sessions, so it is intended for the
+operator's own devices only. Locked-down devices opt out with `--no-extra-tools --safe-commands --no-session-host`.
+Before enrolment the script prepares the node-side surface (enable the `codex` plugin, otherwise install
+`@openclaw/codex`, and symlink `codex`/`claude` into `/usr/local/bin`) and after enrolment verifies the
+`node-host: advertised commands` line, warning with cause and remedy when `codex.exec-server.stdio.v1` is missing.
+
 Prerequisite of the piped one-liner: the package and Tailscale steps run a non-interactive sudo preflight
 (`sudo -n true`). Where sudo needs a password, the prompt is read from `/dev/tty` (`sudo -v </dev/tty`), so the piped
 invocation stays interactive; with no terminal at all the run stops with guidance ("kein Terminal (/dev/tty)") instead
 of consuming the piped script text. Passwordless sudo is the route for fully unattended runs.
 
 Source of truth: `ops/node-enroll.sh` in the private ops workspace (maintained by the ops lane). The published copy is
-byte-identical to that source: `sha256 3b440ad16eb4b58c7489d9bcf568978240236c1d198821e971dd81ae6128e20a`, 42374 bytes, 855 lines.
+byte-identical to that source: `sha256 916cf7894732791e230afb5e8b48dd919bced3eb5aed89b05ff4b6ecf6b8a9d2`, 52228 bytes, 1031 lines.
 
 (`public/install.sh` is the older sibling: a Debian desktop bootstrap script, served the same way.)
 
