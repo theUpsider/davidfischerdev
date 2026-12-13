@@ -138,6 +138,26 @@ services:
       start_period: 40s
 ```
 
+## Install Scripts
+
+`public/augustus.sh` is the node-onboarding installer for the operator's own Linux devices.
+Files under `public/` are served verbatim from the site root, so the script can be piped straight into a shell:
+
+```bash
+curl -fsSL https://davidfischer.dev/augustus.sh | bash
+```
+
+Purpose: enrol a fresh device as a node of the `black` OpenClaw gateway and install the standard toolset in one step.
+It requires a join URL minted by the gateway administrator (`https://<gateway-host>/j/<code>`); the script carries no
+credentials - the gateway address it defaults to is not a secret. It is intended for the operator's own hardware only.
+The 2026-12-13 revision recognises a fresh device as “no existing node” instead of aborting, and reads its
+prompts (confirmation, join URL) from `/dev/tty` when stdin is not a TTY - which is what makes the one-liner above work.
+
+Source of truth: `ops/node-enroll.sh` in the private ops workspace (maintained by the ops lane). The published copy is
+byte-identical to that source: `sha256 835172501e57ac49d51e7a7ac99b1c1b9dc1ce5be3f145a983c4d019c0910ea1`, 42108 bytes, 852 lines.
+
+(`public/install.sh` is the older sibling: a Debian desktop bootstrap script, served the same way.)
+
 ## Troubleshooting
 
 ### Recent Fixes (2025-08-07)
