@@ -154,15 +154,16 @@ vendor download hosts.
 
 The default mode ("join") needs a join URL minted by the gateway administrator (`https://<gateway-host>/j/<code>`);
 `--mode token` uses a shared gateway token instead. The 2026-12-13 revision recognises a fresh device as "no existing
-node" instead of aborting, and reads its enrolment prompts (confirmation, join URL) from `/dev/tty` when stdin is not a
+node" instead of aborting, and reads its enrolment prompts (confirmation, join URL, sudo password) from `/dev/tty` when stdin is not a
 TTY - which is what makes the piped invocation above work.
 
 Prerequisite of the piped one-liner: the package and Tailscale steps run a non-interactive sudo preflight
-(`sudo -n true`). Where sudo needs a password, they stop with "sudo nicht verfuegbar"; warm a ticket first (`sudo -v`)
-or use an account with passwordless sudo.
+(`sudo -n true`). Where sudo needs a password, the prompt is read from `/dev/tty` (`sudo -v </dev/tty`), so the piped
+invocation stays interactive; with no terminal at all the run stops with guidance ("kein Terminal (/dev/tty)") instead
+of consuming the piped script text. Passwordless sudo is the route for fully unattended runs.
 
 Source of truth: `ops/node-enroll.sh` in the private ops workspace (maintained by the ops lane). The published copy is
-byte-identical to that source: `sha256 835172501e57ac49d51e7a7ac99b1c1b9dc1ce5be3f145a983c4d019c0910ea1`, 42108 bytes, 852 lines.
+byte-identical to that source: `sha256 3b440ad16eb4b58c7489d9bcf568978240236c1d198821e971dd81ae6128e20a`, 42374 bytes, 855 lines.
 
 (`public/install.sh` is the older sibling: a Debian desktop bootstrap script, served the same way.)
 

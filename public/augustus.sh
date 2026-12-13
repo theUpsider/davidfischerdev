@@ -143,8 +143,9 @@ Env overrides: ENROLL_OPENCLAW_VERSION, ENROLL_DISPLAY_NAME, ENROLL_TOOL_FORCE,
 ENROLL_TAILSCALE_WAIT, ENROLL_NVM_INSTALL_SHA256.
 
 Piped one-liner (e.g. 'curl -fsSL <url> | bash'): when stdin is not a TTY the
-confirmation and secret prompts read the controlling terminal /dev/tty, NOT the
-piped script text. With no terminal available the script aborts with guidance;
+confirmation, secret and sudo password prompts read the controlling terminal
+/dev/tty, NOT the piped script text. With no terminal available the script aborts
+with guidance;
 for a fully non-interactive run pass --yes and --secret-file <path>.
 
 The confirmed gateway endpoint is the DEFAULT_GATEWAY_URL (or --gateway-url). The
@@ -245,9 +246,11 @@ have_sudo() { command -v sudo >/dev/null 2>&1; }
 sudo_preflight() {
   command -v sudo >/dev/null 2>&1 || return 1
   if sudo -n true >/dev/null 2>&1; then return 0; fi
-  [ -t 0 ] || return 1
-  log "sudo benoetigt ein Passwort -- bitte jetzt eingeben:"
-  sudo -v || return 1
+  if ! { : </dev/tty; } 2>/dev/null; then
+    die "sudo benoetigt ein Passwort, aber kein Terminal (/dev/tty) verfuegbar (gepiptes/umgeleitetes stdin ohne TTY). Bitte passwortloses sudo einrichten oder die fehlenden Pakete manuell installieren."
+  fi
+  log "sudo benoetigt ein Passwort -- bitte jetzt ins Terminal eingeben:"
+  sudo -v </dev/tty || return 1
 }
 as_root() { sudo "$@"; }
 
