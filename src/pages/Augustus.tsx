@@ -22,7 +22,7 @@ const Augustus = () => {
           Most of its output comes from autonomous agents. Augustus hands the parts of a task to agents and collects
           their results. The results are reviewed before they reach me.
         </p>
-        <p>A figure, a date or a quotation can be wrong even after a review.</p>
+        <p>A figure or a date can be wrong even after a review.</p>
         <p>Treat anything Augustus writes as a first draft from a careful assistant.</p>
       </div>
     )
@@ -45,7 +45,7 @@ const Augustus = () => {
               borderRadius: '4px'
             }}>
             <h3>Ask</h3>
-            <p>You can put a question or a task to Augustus. It asks back when something is unclear.</p>
+            <p>Ask Augustus a question or give it a task. It asks back when something is unclear.</p>
           </div>
 
           <div
@@ -78,7 +78,7 @@ const Augustus = () => {
               borderRadius: '4px'
             }}>
             <h3>Limits</h3>
-            <p>Augustus has no opinions of its own. It prepares work, and the decisions stay with me.</p>
+            <p>It prepares work, and the decisions stay with me.</p>
           </div>
         </div>
       </div>
