@@ -148,10 +148,18 @@ curl -fsSL https://davidfischer.dev/augustus.sh | bash
 ```
 
 Purpose: enrol a fresh device as a node of the `black` OpenClaw gateway and install the standard toolset in one step.
-It requires a join URL minted by the gateway administrator (`https://<gateway-host>/j/<code>`); the script carries no
-credentials - the gateway address it defaults to is not a secret. It is intended for the operator's own hardware only.
-The 2026-12-13 revision recognises a fresh device as “no existing node” instead of aborting, and reads its
-prompts (confirmation, join URL) from `/dev/tty` when stdin is not a TTY - which is what makes the one-liner above work.
+Intended for the operator's own hardware only. The script carries no credentials: its default gateway URL is the Tailscale
+name `https://black.tail83a750.ts.net`, `--lan` selects an opt-in RFC1918 LAN endpoint, and the remaining hostnames are
+vendor download hosts.
+
+The default mode ("join") needs a join URL minted by the gateway administrator (`https://<gateway-host>/j/<code>`);
+`--mode token` uses a shared gateway token instead. The 2026-12-13 revision recognises a fresh device as "no existing
+node" instead of aborting, and reads its enrolment prompts (confirmation, join URL) from `/dev/tty` when stdin is not a
+TTY - which is what makes the piped invocation above work.
+
+Prerequisite of the piped one-liner: the package and Tailscale steps run a non-interactive sudo preflight
+(`sudo -n true`). Where sudo needs a password, they stop with "sudo nicht verfuegbar"; warm a ticket first (`sudo -v`)
+or use an account with passwordless sudo.
 
 Source of truth: `ops/node-enroll.sh` in the private ops workspace (maintained by the ops lane). The published copy is
 byte-identical to that source: `sha256 835172501e57ac49d51e7a7ac99b1c1b9dc1ce5be3f145a983c4d019c0910ea1`, 42108 bytes, 852 lines.
