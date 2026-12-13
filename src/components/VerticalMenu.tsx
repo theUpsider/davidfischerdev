@@ -21,6 +21,7 @@ export const VerticalMenu = ({
 
   // An array of items you want to be hoverable (can be dynamic)
   const items = [
+    ['AUGUSTUS', 'AI ASSISTANT - HOW TO USE IT'],
     ['MEDIA', 'INSTAGRAM - TWITTER - FACEBOOK - YOUTUBE'],
     ['CONTACT', 'LINKEDIN - EMAIL - GITHUB - ADDRESS'],
     ['IMPRINT', 'LEGAL NOTICE - PRIVACY POLICY - TERMS OF SERVICE'],
