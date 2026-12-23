@@ -26,12 +26,16 @@ function Invoke-Ps1Case {
   param([string]$Name, [string]$ScriptPath, [string[]]$Arguments, [int]$ExpectRc, [string]$ExpectText)
   $text = ''
   $rc = 0
+  $oldEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
   try {
     $text = (& $hostExe -NoProfile -File $ScriptPath @Arguments 2>&1 | Out-String)
     $rc = $LASTEXITCODE
   } catch {
     $text = [string]$_.Exception.Message
     $rc = 99
+  } finally {
+    $ErrorActionPreference = $oldEap
   }
   $ok = ($rc -eq $ExpectRc)
   if ($ok -and $ExpectText -ne '') { $ok = ($text -match [regex]::Escape($ExpectText)) }
