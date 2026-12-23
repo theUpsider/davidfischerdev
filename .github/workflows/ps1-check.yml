@@ -6,6 +6,7 @@ on:
     branches: [master, main]
     paths:
       - 'public/*.ps1'
+      - '.github/scripts/check-ps1-*.ps1'
   workflow_dispatch: {}
 
 jobs:
@@ -19,6 +20,14 @@ jobs:
       - name: Check PowerShell scripts (PowerShell 7)
         shell: pwsh
         run: .\.github\scripts\check-ps1-scripts.ps1
+      - name: Enrollment against a fake openclaw (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: .\.github\scripts\check-ps1-enroll.ps1
+      - name: Enrollment against a fake openclaw (PowerShell 7)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: .\.github\scripts\check-ps1-enroll.ps1
 
   live-oneliner:
     runs-on: windows-latest
