@@ -66,7 +66,7 @@ $ErrorActionPreference = 'Stop'
 $script:Prog = if ($PSCommandPath) { Split-Path -Leaf $PSCommandPath } else { 'augustus.ps1' }
 
 # ---- Pins / Defaults (override via env) ----
-$DEFAULT_OPENCLAW_VERSION = '2026.12.7'
+$DEFAULT_OPENCLAW_VERSION = '2026.12.14'
 $NODE_ENGINE_RANGE_DEFAULT = '>=24.16.0 <25 || >=26.1.0'
 $DEFAULT_GATEWAY_URL = 'https://black.tail83a750.ts.net'
 $LAN_GATEWAY_URL = 'http://192.168.178.43:18789'
@@ -344,6 +344,71 @@ Log "Endpoint: $($S.EpOrigin) (TLS=$($S.EpTls), Port=$($S.EpPort), Tailnet=$($S.
 # ---- Small helpers ----
 function Test-Cmd([string]$name) { return [bool](Get-Command -Name $name -ErrorAction SilentlyContinue) }
 
+# ---- Native commands (ONE place) ----
+# Windows PowerShell 5.1 turns a redirected stderr line of a native command into a terminating
+# NativeCommandError while $ErrorActionPreference is 'Stop'. Every native call goes through these
+# two functions; the preference is relaxed only inside them.
+function Resolve-Native([string]$file) {
+  # npm.ps1 (npm >= 11) re-reads the caller's source line, which breaks with splatting.
+  if ($file -eq 'npm') { return 'npm.cmd' }
+  return $file
+}
+
+# Captured call: .Out = stdout lines, .All = stdout+stderr lines, .Rc = exit code (-1 = never ran).
+# -LogPath appends every line as plain text; -Echo streams each line, secrets removed.
+function Invoke-Native {
+  param([string]$File, [string[]]$Arguments = @(), [string]$LogPath = '', [switch]$Echo)
+  $ErrorActionPreference = 'Continue'
+  $global:LASTEXITCODE = -1
+  $out = New-Object System.Collections.Generic.List[string]
+  $all = New-Object System.Collections.Generic.List[string]
+  try {
+    & (Resolve-Native $File) @Arguments 2>&1 | ForEach-Object {
+      $line = "$_"
+      if ($_ -isnot [System.Management.Automation.ErrorRecord]) { $out.Add($line) }
+      $all.Add($line)
+      if ($LogPath -ne '') { Add-Content -LiteralPath $LogPath -Value $line -Encoding UTF8 }
+      if ($Echo) { [Console]::Out.WriteLine((Hide-Secrets $line)) }
+    }
+  } catch {
+    $all.Add([string]$_.Exception.Message)
+  }
+  return New-Object psobject -Property @{ Rc = $global:LASTEXITCODE; Out = $out.ToArray(); All = $all.ToArray() }
+}
+
+# Uncaptured call for long-running / progress output; the caller reads $LASTEXITCODE.
+function Invoke-NativeConsole {
+  param([string]$File, [string[]]$Arguments = @())
+  $ErrorActionPreference = 'Continue'
+  $global:LASTEXITCODE = -1
+  & (Resolve-Native $File) @Arguments | Out-Host
+}
+
+# CLI output may repeat the join URL, the code or a token: never show those.
+function Hide-Secrets([string]$line) {
+  $t = $line
+  $secret = [string]$S.Secret
+  if ($secret -ne '') {
+    $code = $secret.Substring($secret.LastIndexOf('/') + 1)
+    foreach ($v in @($secret, $code)) {
+      if ($v -ne '') { $t = $t -replace [regex]::Escape($v), '<redacted>' }
+    }
+  }
+  $t = $t -replace '(oc-pair|openclaw-node):\S+', '<redacted>'
+  $t = $t -replace '[a-z][a-z0-9+.-]*://\S*(/j/|[?#@])\S*', '<redacted-url>'
+  $t = $t -replace '((token|secret|password|bootstrap|setup[ _-]?code|join[ _-]?code|authorization)[a-z_-]*["'']?\s*[:=]\s*["'']?)[^\s"'',;}]+', '$1<redacted>'
+  $t = $t -replace '(bearer\s+)\S+', '$1<redacted>'
+  $t = $t -replace '[A-Za-z0-9_+=-]{24,}', '<redacted>'
+  return $t
+}
+
+function Show-ConnectFailure([string[]]$lines) {
+  $tail = @($lines | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 20)
+  if ($tail.Count -eq 0) { Warn "openclaw connect hat nichts ausgegeben."; return }
+  Warn "Letzte Ausgabe von openclaw connect (Geheimnisse entfernt):"
+  foreach ($l in $tail) { [Console]::Error.WriteLine("    $(Hide-Secrets $l)") }
+}
+
 function Get-JsonProp($obj, [string]$name) {
   if ($null -eq $obj) { return $null }
   $p = $obj.PSObject.Properties[$name]
@@ -375,7 +440,7 @@ function Get-TsState {
   $exe = Get-TsExe
   if (-not $exe) { return '' }
   try {
-    $raw = (& $exe status --json 2>$null) -join "`n"
+    $raw = (Invoke-Native $exe @('status', '--json')).Out -join "`n"
     if (-not $raw) { return '' }
     $j = $raw | ConvertFrom-Json
     $v = Get-JsonProp $j 'BackendState'
@@ -387,7 +452,7 @@ function Get-TsIp {
   $exe = Get-TsExe
   if (-not $exe) { return '' }
   try {
-    $o = & $exe ip 2>$null | Select-Object -First 1
+    $o = (Invoke-Native $exe @('ip')).Out | Select-Object -First 1
     if ($null -eq $o) { return '' }
     return ([string]$o).Trim()
   } catch { return '' }
@@ -402,9 +467,8 @@ function Test-TsConnected {
 function Get-ReachableCode([int]$seconds = 8) {
   if (-not (Test-Cmd 'curl.exe')) { return $null }
   try {
-    $out = & curl.exe -sS -m $seconds -o NUL -w '%{http_code}' $S.EpOrigin 2>$null
-    if ($null -eq $out) { return $null }
-    $code = ([string]$out).Trim()
+    $out = (Invoke-Native 'curl.exe' @('-sS', '-m', "$seconds", '-o', 'NUL', '-w', '%{http_code}', $S.EpOrigin)).Out
+    $code = ($out -join '').Trim()
     if ($code -eq '' -or $code -eq '000') { return $null }
     return $code
   } catch { return $null }
@@ -421,7 +485,7 @@ function Compare-Semver([int[]]$a, [int[]]$b) {
 function Test-NodeOk {
   if (-not (Test-Cmd 'node')) { return $false }
   $vraw = ''
-  try { $vraw = & node -v 2>$null | Select-Object -First 1 } catch { return $false }
+  try { $vraw = (Invoke-Native 'node' @('-v')).Out | Select-Object -First 1 } catch { return $false }
   if ($null -eq $vraw) { return $false }
   $v = ([string]$vraw).Trim().TrimStart('v')
   $range = $S.NodeEngineRange
@@ -459,7 +523,7 @@ function Resolve-EngineRange {
   $r = ''
   if (Test-Cmd 'npm') {
     try {
-      $r = (& npm view "openclaw@$($S.OpenClawVersion)" engines.node 2>$null | Out-String).Trim()
+      $r = ((Invoke-Native 'npm' @('view', "openclaw@$($S.OpenClawVersion)", 'engines.node')).Out -join "`n").Trim()
       $r = $r.Trim('"')
     } catch { $r = '' }
   }
@@ -474,7 +538,7 @@ function Resolve-EngineRange {
 
 function Invoke-Winget([string[]]$wingetArgs) {
   if (-not (Test-Cmd 'winget')) { Die "winget ist nicht verfuegbar -- Pakete bitte manuell installieren." }
-  & winget install --accept-package-agreements --accept-source-agreements --disable-interactivity @wingetArgs | Out-Host
+  Invoke-NativeConsole 'winget' (@('install', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity') + $wingetArgs)
   $rc = $LASTEXITCODE
   if ($rc -ne 0) { Warn "winget exit $rc (Paket evtl. schon vorhanden) -- pruefe die Installation." }
 }
@@ -493,7 +557,7 @@ function Install-SystemDeps {
 }
 
 function Install-Node {
-  if (Test-NodeOk) { Log "Node.js $(& node -v) erfuellt '$($S.NodeEngineRange)'."; return }
+  if (Test-NodeOk) { Log "Node.js $((Invoke-Native 'node' @('-v')).Out) erfuellt '$($S.NodeEngineRange)'."; return }
   Log "Node.js fehlt/passt nicht -- installiere via winget (OpenJS.NodeJS.LTS)."
   Invoke-Winget @('--id', 'OpenJS.NodeJS.LTS', '--exact', '--silent')
   Update-SessionPath
@@ -503,12 +567,12 @@ function Install-Node {
     Update-SessionPath
   }
   if (-not (Test-NodeOk)) { Die "Keine Node-Version erfuellt '$($S.NodeEngineRange)'." }
-  Log "Node.js $(& node -v) installiert (Engine-Range erfuellt)."
+  Log "Node.js $((Invoke-Native 'node' @('-v')).Out) installiert (Engine-Range erfuellt)."
 }
 
 function Get-OpenClawVersion {
   try {
-    $v = & openclaw --version 2>$null | Select-Object -First 1
+    $v = (Invoke-Native 'openclaw' @('--version')).Out | Select-Object -First 1
     if ($null -eq $v) { return '' }
     $parts = ([string]$v).Trim() -split '\s+'
     if ($parts.Count -ge 2) { return $parts[1] }
@@ -546,7 +610,7 @@ function Install-NpmTools {
   foreach ($p in $pkgs) {
     if ($S.ToolForce -ne '1' -and (Test-NpmToolPresent $p)) { Log "vorhanden: $p"; continue }
     Log "installiere: $p"
-    & npm install -g --no-fund --no-audit $p | Out-Host
+    Invoke-NativeConsole 'npm' @('install', '-g', '--no-fund', '--no-audit', $p)
     if ($LASTEXITCODE -ne 0) { $failed += $p }
   }
   if ($failed.Count -gt 0) { Die "npm-Installation fehlgeschlagen: $($failed -join ' ')" }
@@ -554,7 +618,7 @@ function Install-NpmTools {
 
 function Get-ToolVersionLine([string]$b) {
   try {
-    $o = & $b --version 2>$null | Select-Object -First 1
+    $o = (Invoke-Native $b @('--version')).Out | Select-Object -First 1
     if ($null -eq $o) { return '' }
     return ([string]$o).Trim()
   } catch { return '' }
@@ -594,7 +658,7 @@ function Install-Tools {
   }
   if (Test-TsPresent) {
     $tv = ''
-    try { $tv = (& (Get-TsExe) version 2>$null | Select-Object -First 1) } catch { }
+    try { $tv = (Invoke-Native (Get-TsExe) @('version')).Out | Select-Object -First 1 } catch { }
     [Console]::Error.WriteLine("[enroll]  OK    tailscale -> $(([string]$tv).Trim())")
   } else {
     [Console]::Error.WriteLine("[enroll]  FEHLT tailscale")
@@ -665,8 +729,15 @@ function Get-CurrentSid {
 function Set-OwnerOnlyAcl([string]$path) {
   $sid = Get-CurrentSid
   if ($sid -eq '') { Die "Besitzer-SID nicht ermittelbar -- private Rechte nicht setzbar." }
-  & icacls $path /inheritance:r /grant:r "*$($sid):F" 2>$null | Out-Null
-  if ($LASTEXITCODE -ne 0) { Die "Private Rechte fuer '$path' nicht setzbar (icacls exit $LASTEXITCODE)." }
+  $r0 = Invoke-Native 'icacls' @($path, '/inheritance:r', '/grant:r', "*$($sid):F")
+  if ($r0.Rc -ne 0) { Die "Private Rechte fuer '$path' nicht setzbar (icacls exit $($r0.Rc))." }
+  # Without inheritable parent entries a new file or folder gets explicit ones from the creator's
+  # token (SYSTEM, Administrators). /inheritance:r keeps those, so remove them by SID.
+  foreach ($r in (Get-Acl -LiteralPath $path).Access) {
+    $rid = ''
+    try { $rid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rid = '' }
+    if ($rid -ne '' -and $rid -ne $sid) { [void](Invoke-Native 'icacls' @($path, '/remove', "*$rid")) }
+  }
   $acl = Get-Acl -LiteralPath $path
   foreach ($r in $acl.Access) {
     $rid = ''
@@ -697,18 +768,12 @@ function Invoke-Cleanup {
 function Get-ExistingNodeDecision {
   $d = New-PrivateTempDir
   try {
-    $sRc = 0
-    $statusJson = ''
-    try {
-      $statusJson = (& openclaw node status --json 2>$null | Out-String)
-      $sRc = $LASTEXITCODE
-    } catch { $sRc = 1 }
-    $iRc = 0
-    $idJson = ''
-    try {
-      $idJson = (& openclaw node identity --json 2>$null | Out-String)
-      $iRc = $LASTEXITCODE
-    } catch { $iRc = 1 }
+    $sr = Invoke-Native 'openclaw' @('node', 'status', '--json')
+    $sRc = $sr.Rc
+    $statusJson = $sr.Out -join "`n"
+    $ir = Invoke-Native 'openclaw' @('node', 'identity', '--json')
+    $iRc = $ir.Rc
+    $idJson = $ir.Out -join "`n"
 
     $status = $null
     if ($sRc -eq 0 -and $statusJson.Trim() -ne '') { try { $status = $statusJson | ConvertFrom-Json } catch { $status = $null } }
@@ -875,9 +940,9 @@ function Parse-JoinUrl([string]$url) {
 function Test-ServiceEndpoint {
   $d = New-PrivateTempDir
   try {
-    $sRc = 0
-    $json = ''
-    try { $json = (& openclaw node status --json 2>$null | Out-String); $sRc = $LASTEXITCODE } catch { $sRc = 1 }
+    $sr = Invoke-Native 'openclaw' @('node', 'status', '--json')
+    $sRc = $sr.Rc
+    $json = $sr.Out -join "`n"
     if ($sRc -ne 0 -or $json.Trim() -eq '') { Warn "Dienststatus nach Installation nicht lesbar."; return $false }
     $st = $null
     try { $st = $json | ConvertFrom-Json } catch { $st = $null }
@@ -947,24 +1012,25 @@ function Invoke-EnrollJoin {
   $logf = Join-Path $dir 'connect.log'
   $S.FgLog = $logf
   Log "Starte openclaw connect ..."
-  $rc = 0
   if ($S.ServiceResolved -eq 'yes') {
-    & openclaw @connectArgs *> $logf
-    $rc = $LASTEXITCODE
+    $res = Invoke-Native 'openclaw' $connectArgs -LogPath $logf
+    if ($res.Rc -ne 0) {
+      Show-ConnectFailure $res.All
+      $S.Secret = ''
+      Die "openclaw connect fehlgeschlagen (rc=$($res.Rc))."
+    }
     $S.Secret = ''
-    if ($rc -ne 0) { Die "openclaw connect fehlgeschlagen (rc=$rc)." }
-    try { & openclaw node start *>$null } catch { }
+    [void](Invoke-Native 'openclaw' @('node', 'start'))
     if (Test-ServiceEndpoint) {
       Log "Verbundener Endpoint = $($S.EpOrigin) (Dienst-ProgramArguments verifiziert)."
     } else {
-      try { & openclaw node uninstall *>$null } catch { }
+      [void](Invoke-Native 'openclaw' @('node', 'uninstall'))
       Die "Nach der Installation passt der verbundene Endpoint nicht zu $($S.EpOrigin) -- Node wieder entfernt. Gateway-Eintrag ggf. mit 'openclaw nodes remove' bereinigen."
     }
   } else {
-    & openclaw @connectArgs 2>&1 | Tee-Object -FilePath $logf | Out-Host
-    $rc = $LASTEXITCODE
+    $res = Invoke-Native 'openclaw' $connectArgs -LogPath $logf -Echo
     $S.Secret = ''
-    if ($rc -ne 0) { Die "openclaw connect fehlgeschlagen (rc=$rc)." }
+    if ($res.Rc -ne 0) { Die "openclaw connect fehlgeschlagen (rc=$($res.Rc))." }
     if (-not (Test-ForegroundEndpoint $logf)) { Die "Vordergrund: verbundener Endpoint nicht als $($S.EpOrigin) bestaetigt." }
   }
 }
@@ -983,24 +1049,24 @@ function Invoke-EnrollToken {
     Log "Installiere Node-Dienst ..."
     $old = $env:OPENCLAW_GATEWAY_TOKEN
     $env:OPENCLAW_GATEWAY_TOKEN = $S.Secret
-    try { & openclaw node install @args2 } finally { $env:OPENCLAW_GATEWAY_TOKEN = $old }
+    try { Invoke-NativeConsole 'openclaw' (@('node', 'install') + $args2) } finally { $env:OPENCLAW_GATEWAY_TOKEN = $old }
     if ($LASTEXITCODE -ne 0) { Die "openclaw node install fehlgeschlagen." }
     $S.Secret = ''
-    & openclaw node start
+    Invoke-NativeConsole 'openclaw' @('node', 'start')
     if ($LASTEXITCODE -ne 0) { Die "openclaw node start fehlgeschlagen." }
     if (-not (Test-ServiceEndpoint)) { Die "Nach der Installation passt der Dienst nicht zu $($S.EpOrigin)." }
   } else {
     Log "Kein Dienst -> Vordergrund (laeuft bis Strg+C)."
     $old = $env:OPENCLAW_GATEWAY_TOKEN
     $env:OPENCLAW_GATEWAY_TOKEN = $S.Secret
-    try { & openclaw node run @args2 } finally { $env:OPENCLAW_GATEWAY_TOKEN = $old }
+    try { Invoke-NativeConsole 'openclaw' (@('node', 'run') + $args2) } finally { $env:OPENCLAW_GATEWAY_TOKEN = $old }
     $S.Secret = ''
   }
 }
 
 function Print-StatusSummary {
   $st = ''
-  try { $st = (& openclaw node status 2>$null | Out-String).Trim() -replace '\s+', ' ' } catch { }
+  try { $st = ((Invoke-Native 'openclaw' @('node', 'status')).Out -join ' ').Trim() -replace '\s+', ' ' } catch { }
   Log "Dienst (lokal): $st"
   Log "Gateway-Freigabe: nicht lokal pruefbar -- auf dem Gateway: openclaw nodes status / openclaw nodes describe --node <name>."
   if ($S.Mode -eq 'join') {
@@ -1037,7 +1103,7 @@ function Print-NextSteps {
 # ---- Node surface: codex plugin, CLI PATH, verification ----
 function Get-CodexPluginState {
   try {
-    $raw = (& openclaw plugins list --json 2>$null | Out-String)
+    $raw = (Invoke-Native 'openclaw' @('plugins', 'list', '--json')).Out -join "`n"
     if ($raw.Trim() -eq '') { return 'absent' }
     $j = $raw | ConvertFrom-Json
   } catch { return 'absent' }
@@ -1054,7 +1120,9 @@ function Get-CodexPluginState {
 
 function Ensure-CodexInAllow {
   $raw = ''
-  try { $raw = (& openclaw config get plugins.allow --json 2>$null | Out-String).Trim() } catch { return }
+  $r0 = Invoke-Native 'openclaw' @('config', 'get', 'plugins.allow', '--json')
+  if ($r0.Rc -ne 0) { return }
+  $raw = ($r0.Out -join "`n").Trim()
   if ($raw -eq '') { return }
   $cur = $null
   try { $cur = $raw | ConvertFrom-Json } catch { return }
@@ -1071,7 +1139,7 @@ function Ensure-CodexInAllow {
   foreach ($n in $add) { if ($uniq -notcontains $n) { $uniq += $n } }
   $json = '["' + ($uniq -join '","') + '"]'
   Warn "plugins.allow ist restriktiv und enthaelt 'codex' nicht -- ergaenze es."
-  try { & openclaw config set plugins.allow $json --strict-json 2>$null | Out-Null } catch { Warn "plugins.allow konnte nicht ergaenzt werden -- 'codex' bitte manuell aufnehmen." }
+  if ((Invoke-Native 'openclaw' @('config', 'set', 'plugins.allow', $json, '--strict-json')).Rc -ne 0) { Warn "plugins.allow konnte nicht ergaenzt werden -- 'codex' bitte manuell aufnehmen." }
 }
 
 function Ensure-CodexPlugin {
@@ -1080,10 +1148,10 @@ function Ensure-CodexPlugin {
   if ($st -eq 'enabled') { Log "codex-Plugin ist auf dem Node aktiv."; return $true }
   if ($st -eq 'disabled') {
     Log "Aktiviere codex-Plugin auf dem Node (openclaw plugins enable codex) ..."
-    try { & openclaw plugins enable codex 2>$null | Out-Null } catch { Warn "openclaw plugins enable codex fehlgeschlagen." }
+    if ((Invoke-Native 'openclaw' @('plugins', 'enable', 'codex')).Rc -ne 0) { Warn "openclaw plugins enable codex fehlgeschlagen." }
   } else {
     Log "codex-Plugin ist in diesem openclaw-Build nicht enthalten -- installiere das offizielle Plugin @openclaw/codex ..."
-    try { & openclaw plugins install @openclaw/codex 2>$null | Out-Null } catch { Warn "Installation von @openclaw/codex fehlgeschlagen (Registry/Netz?)." }
+    if ((Invoke-Native 'openclaw' @('plugins', 'install', '@openclaw/codex')).Rc -ne 0) { Warn "Installation von @openclaw/codex fehlgeschlagen (Registry/Netz?)." }
   }
   Ensure-CodexInAllow
   $st = Get-CodexPluginState
