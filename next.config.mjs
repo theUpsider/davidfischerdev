@@ -67,6 +67,15 @@ const nextConfig = {
               "default-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https:; connect-src 'self';"
           }
         ]
+      },
+      {
+        source: '/augustus.ps1',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'text/plain; charset=utf-8'
+          }
+        ]
       }
     ]
   },
