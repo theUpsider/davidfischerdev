@@ -41,6 +41,9 @@ foreach ($s in $scripts) {
     if ([int]$probe.StatusCode -eq 404) { Write-Host ("SKIP {0}: not live yet" -f $s.Url); continue }
     if ([int]$probe.StatusCode -ne 200) { $script:failed++; continue }
   } catch {
+    $status = 0
+    try { if ($null -ne $_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode } } catch { }
+    if ($status -eq 404) { Write-Host ("SKIP {0}: not live yet (HTTP 404)" -f $s.Url); continue }
     Write-Host ("FAIL live fetch {0}: {1}" -f $s.Url, $_.Exception.Message)
     $script:failed++
     continue
