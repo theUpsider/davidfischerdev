@@ -139,6 +139,26 @@ function Invoke-Case {
   }
 }
 
+# The native-call helper itself, against the REAL npm shim and real exit codes, under 'Stop'.
+foreach ($s in @('augustus', 'rupert')) {
+  $tokens = $null
+  $errors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "public\$s.ps1"), [ref]$tokens, [ref]$errors)
+  foreach ($fn in @('Resolve-Native', 'Invoke-Native')) {
+    $def = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn }, $true)
+    . ([scriptblock]::Create($def.Extent.Text))
+  }
+  $npm = Invoke-Native 'npm' @('--version')
+  $exit = Invoke-Native 'node' @('-e', 'process.stderr.write(String.fromCharCode(120)); process.exit(7)')
+  $none = Invoke-Native 'no-such-command-enroll' @()
+  if ($npm.Rc -eq 0 -and "$($npm.Out)" -match '^\d+\.\d+\.\d+' -and $exit.Rc -eq 7 -and $exit.Out.Count -eq 0 -and "$($exit.All)".Contains('x') -and $none.Rc -ne 0) {
+    Write-Host ("PASS {0} native-helper (npm {1})" -f $s, "$($npm.Out)")
+  } else {
+    Write-Host ("FAIL {0} native-helper: npm rc={1} out='{2}' all='{3}'; node rc={4}; missing rc={5}" -f $s, $npm.Rc, "$($npm.Out)", "$($npm.All)", $exit.Rc, $none.Rc)
+    $script:failed++
+  }
+}
+
 try {
   foreach ($s in @('augustus', 'rupert')) {
     Invoke-Case -ScriptName $s -Name 'fresh-identity-noise' -Scenario 'fresh-identity-noise' -ExpectRc 0 -ExpectConnect $true -Expect @('Kein bestehender Node gefunden', 'Fertig.')
