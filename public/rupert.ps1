@@ -56,9 +56,9 @@ device approval AND a separate surface approval.
 
 Usage (copyable one-liners, Windows PowerShell 5.1 or PowerShell 7):
   powershell -NoProfile -ExecutionPolicy Bypass -File .\rupert.ps1
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\augustus.ps1 --display-name "MyPC" --yes
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\rupert.ps1 --display-name "MyPC" --yes
   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm -UseBasicParsing 'https://davidfischer.dev/rupert.ps1')))"
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm -UseBasicParsing 'https://davidfischer.dev/augustus.ps1'))) --display-name 'MyPC'"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm -UseBasicParsing 'https://davidfischer.dev/rupert.ps1'))) --display-name 'MyPC'"
 #>
 
 Set-StrictMode -Version 2.0
@@ -204,7 +204,7 @@ Env overrides: ENROLL_OPENCLAW_VERSION, ENROLL_DISPLAY_NAME, ENROLL_TOOL_FORCE,
 ENROLL_TAILSCALE_WAIT.
 
 Windows PowerShell notes: run in an elevated PowerShell (Administrator). Use
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\augustus.ps1 [options]
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\rupert.ps1 [options]
 or call the hosted script one-liner (see the script header). -ExecutionPolicy Bypass applies
 to this process only; the machine execution policy is unchanged.
 Non-interactive: pass --yes and --secret-file <path>.
