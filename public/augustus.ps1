@@ -121,6 +121,21 @@ $S.JoinScheme = ''
 $S.JoinHost = ''
 $S.JoinPort = ''
 
+# Ctrl+C / termination: remove the private join directory and drop the secret (augustus.sh INT/TERM/HUP).
+$global:__EnrollJoinDir = ''
+try {
+  $script:CancelHandler = [ConsoleCancelEventHandler]{
+    param($sender, $e)
+    try {
+      if ($global:__EnrollJoinDir -ne '' -and (Test-Path -LiteralPath $global:__EnrollJoinDir)) {
+        Remove-Item -LiteralPath $global:__EnrollJoinDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    } catch { }
+    $global:__EnrollJoinDir = ''
+  }
+  [Console]::add_CancelKeyPress($script:CancelHandler)
+} catch { }
+
 function Log([string]$m) { [Console]::Error.WriteLine("[enroll] $m") }
 function Warn([string]$m) { [Console]::Error.WriteLine("[enroll] WARN: $m") }
 function Die([string]$m) {
@@ -202,6 +217,13 @@ function Need2([string]$name) { Die "Option $name braucht einen Wert." }
 
 function Invoke-ArgParse {
 param([string[]]$Argv)
+# Refuse inherited credential variables BY PRESENCE, before any subprocess (augustus.sh:65-68).
+$envAll = [Environment]::GetEnvironmentVariables()
+foreach ($vn in @('ENROLL_SECRET', 'OPENCLAW_GATEWAY_TOKEN', 'SECRET')) {
+  if ($envAll.Contains($vn)) {
+    Die "Credential-Umgebungsvariablen sind gesetzt (ENROLL_SECRET/OPENCLAW_GATEWAY_TOKEN/SECRET). Vor dem Start entfernen; das Skript nutzt verdeckte Eingabe oder --secret-file."
+  }
+}
 $script:Argv = @($Argv)
 $i = 0
 while ($i -lt $script:Argv.Count) {
@@ -636,11 +658,28 @@ function Test-ArgHas($arr, [string]$name) {
   return $false
 }
 
+function Get-CurrentSid {
+  try { return [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { return '' }
+}
+
+function Set-OwnerOnlyAcl([string]$path) {
+  $sid = Get-CurrentSid
+  if ($sid -eq '') { Die "Besitzer-SID nicht ermittelbar -- private Rechte nicht setzbar." }
+  & icacls $path /inheritance:r /grant:r "*$($sid):F" 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { Die "Private Rechte fuer '$path' nicht setzbar (icacls exit $LASTEXITCODE)." }
+  $acl = Get-Acl -LiteralPath $path
+  foreach ($r in $acl.Access) {
+    $rid = ''
+    try { $rid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rid = '' }
+    if ($rid -ne $sid) { Die "Private Rechte fuer '$path' nicht durchgesetzt (fremder Eintrag: $($r.IdentityReference))." }
+  }
+}
+
 function New-PrivateTempDir {
   $base = [System.IO.Path]::GetTempPath()
   $d = Join-Path $base ('enroll.' + [guid]::NewGuid().ToString('N').Substring(0, 12))
   New-Item -ItemType Directory -Path $d -Force | Out-Null
-  try { & icacls $d /inheritance:r /grant:r "$($env:USERNAME):F" 2>$null | Out-Null } catch { }
+  Set-OwnerOnlyAcl $d
   return $d
 }
 
@@ -648,6 +687,10 @@ function Invoke-Cleanup {
   if ($S.JoinDir -ne '' -and (Test-Path -LiteralPath $S.JoinDir)) {
     try { Remove-Item -LiteralPath $S.JoinDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
   }
+  if ($global:__EnrollJoinDir -ne '' -and (Test-Path -LiteralPath $global:__EnrollJoinDir)) {
+    try { Remove-Item -LiteralPath $global:__EnrollJoinDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+  }
+  $global:__EnrollJoinDir = ''
   $S.Secret = ''
 }
 
@@ -769,12 +812,14 @@ function Read-SecretValue {
     try { $txt = [System.IO.File]::ReadAllText($p) } catch { Die "--secret-file '$p' ist nicht lesbar." }
     try {
       $acl = Get-Acl -LiteralPath $p
+      $mySid = Get-CurrentSid
       $broad = $false
       foreach ($r in $acl.Access) {
-        $idn = [string]$r.IdentityReference
-        if ($idn -match 'Everyone|Authenticated Users|BUILTIN\\Users|^Users$') { $broad = $true }
+        $rid = ''
+        try { $rid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rid = '' }
+        if ($rid -ne $mySid) { $broad = $true }
       }
-      if ($broad) { Warn "--secret-file ist fuer Gruppe/Andere zugaenglich (ACL erlaubt Everyone/Users)." }
+      if ($broad) { Warn "--secret-file ist fuer Gruppe/Andere zugaenglich (ACL erteilt Rechte an andere Konten)." }
     } catch { }
     $S.Secret = ($txt -replace "`r", '') -replace "`n", ''
     Log "Geheimnis aus --secret-file gelesen (Datei bleibt erhalten)."
@@ -890,8 +935,10 @@ function Invoke-EnrollJoin {
   Log "Join-Ziel gegen $($S.EpOrigin) gebunden. Trage Geheimnis in private Zieldatei ein ..."
   $dir = New-PrivateTempDir
   $S.JoinDir = $dir
+  $global:__EnrollJoinDir = $dir
   $target = Join-Path $dir 'target'
   try { [System.IO.File]::WriteAllText($target, $S.Secret) } catch { Die "Private Zieldatei nicht schreibbar." }
+  Set-OwnerOnlyAcl $target
   $connectArgs = @('connect', '--target-file', $target, '--display-name', $S.DisplayName)
   if ($S.SessionHost -eq 'yes') { $connectArgs += '--session-host' }
   if ($S.AllCommands -eq 'yes') { $connectArgs += '--all-commands' }
