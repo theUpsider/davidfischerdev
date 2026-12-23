@@ -1,0 +1,25 @@
+name: PowerShell onboarding scripts
+
+on:
+  pull_request:
+    paths:
+      - 'public/*.ps1'
+      - '.github/workflows/ps1-check.yml'
+      - '.github/scripts/check-ps1-scripts.ps1'
+  push:
+    branches: [master, main]
+    paths:
+      - 'public/*.ps1'
+  workflow_dispatch: {}
+
+jobs:
+  ps1:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PowerShell scripts (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\.github\scripts\check-ps1-scripts.ps1
+      - name: Check PowerShell scripts (PowerShell 7)
+        shell: pwsh
+        run: .\.github\scripts\check-ps1-scripts.ps1
