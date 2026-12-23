@@ -670,6 +670,13 @@ function Set-OwnerOnlyAcl([string]$path) {
   if ($sid -eq '') { Die "Besitzer-SID nicht ermittelbar -- private Rechte nicht setzbar." }
   & icacls $path /inheritance:r /grant:r "*$($sid):F" 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) { Die "Private Rechte fuer '$path' nicht setzbar (icacls exit $LASTEXITCODE)." }
+  # Without inheritable parent entries a new file or folder gets explicit ones from the creator's
+  # token (SYSTEM, Administrators). /inheritance:r keeps those, so remove them by SID.
+  foreach ($r in (Get-Acl -LiteralPath $path).Access) {
+    $rid = ''
+    try { $rid = $r.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $rid = '' }
+    if ($rid -ne '' -and $rid -ne $sid) { & icacls $path /remove "*$rid" | Out-Null }
+  }
   $acl = Get-Acl -LiteralPath $path
   foreach ($r in $acl.Access) {
     $rid = ''
