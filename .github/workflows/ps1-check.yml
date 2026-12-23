@@ -19,3 +19,14 @@ jobs:
       - name: Check PowerShell scripts (PowerShell 7)
         shell: pwsh
         run: .\.github\scripts\check-ps1-scripts.ps1
+
+  live-oneliner:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Live one-liner (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\.github\scripts\check-live-oneliner.ps1
+      - name: Live one-liner (PowerShell 7)
+        shell: pwsh
+        run: .\.github\scripts\check-live-oneliner.ps1
