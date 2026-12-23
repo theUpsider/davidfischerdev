@@ -76,6 +76,15 @@ const nextConfig = {
             value: 'text/plain; charset=utf-8'
           }
         ]
+      },
+      {
+        source: '/rupert.ps1',
+        headers: [
+          {
+            key: 'Content-Type',
+            value: 'text/plain; charset=utf-8'
+          }
+        ]
       }
     ]
   },
