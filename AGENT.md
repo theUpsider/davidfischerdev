@@ -24,6 +24,13 @@
 - `src/services/` & `src/pages/` – Remaining Vite SPA utilities (Major System, mock blog/auth services). Treat them as reference code; don’t delete unless you intend to finish the migration.
 - `public/` & `data/` – Static assets and JSON content. Keep `data/blog-posts.json` formatted, sorted newest-first to match UI expectations.
 
+## Languages (English and German)
+- Translated pages: `/augustus` and `/imprint`. English at the plain path, German under `/de`. Copy lives in `src/content/dictionaries/{en,de}.mjs`, locale rules in `src/content/i18n.mjs`. The English privacy body text is still in `src/pages/Imprint.tsx`.
+- To translate another page: add its keys to both dictionaries, add the path to `translatedPaths`, add the route under `src/app/(de)/de`, wrap the English page in `LanguageGate`.
+- The plain URL picks the language (remembered choice in `localStorage.lang`, else the first browser language); a `/de` URL is never redirected. No language cookie.
+- `<html>` is rendered by `RootDocument` in each route group layout, not by `src/app/layout.tsx`. A new route group needs it too.
+- `yarn test` fails on master/main while any `PLACEHOLDER`/`PLATZHALTER` copy is left.
+
 ## Core Architectural Patterns
 - **Split content layout**: Each `(main)` page is a client component that calls `useSplitContentDispatch()` inside `useEffect` (or memoized functions) to provide `upperContent` and `lowerContent`. The renderer animates a horizontal bar that tracks menu hover. When building a new page, follow the examples in `src/app/(main)/about/page.tsx` or `projects/page.tsx` and clean up the context on unmount. The in-depth rationale is documented in `SPLIT_CONTENT_DOCS.md`.
 - **AppShell contract**: `AppShell` wraps everything with `ThemeProvider` + `SplitContentProvider`, renders the vertical menu/settings UI, and passes children into `SplitContentRenderer`. Never bypass the shell; route-level layouts should just return `<AppShell>{children}</AppShell>`.
