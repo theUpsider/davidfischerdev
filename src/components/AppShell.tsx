@@ -38,7 +38,7 @@ const AppContent = ({ children, renderChildrenInline }: { children: React.ReactN
     backgroundColor: theme.palette.background.primary,
     color: theme.palette.text.primary,
     minHeight: '100vh', // Ensure it covers the full height
-    minWidth: '100vw' // Ensure it covers the full width
+    ...(matches ? { minWidth: '100vw' } : { width: '100%', minWidth: 0, overflowX: 'hidden' })
   }
 
   return (
@@ -47,35 +47,37 @@ const AppContent = ({ children, renderChildrenInline }: { children: React.ReactN
       <div
         style={{
           display: 'flex',
-          flexDirection: 'row',
+          flexDirection: matches ? 'row' : 'column',
           marginLeft: matches ? mainPadding : 0,
-          marginRight: mainPadding,
-          height: '100vh',
-          borderLeft: `1px solid ${theme.palette.foreground.primary}`,
-          borderRight: `1px solid ${theme.palette.foreground.primary}`,
+          marginRight: matches ? mainPadding : 0,
+          height: matches ? '100vh' : 'auto',
+          minHeight: matches ? undefined : '100vh',
+          borderLeft: matches ? `1px solid ${theme.palette.foreground.primary}` : 'none',
+          borderRight: matches ? `1px solid ${theme.palette.foreground.primary}` : 'none',
           paddingLeft: matches ? 30 : 0
         }}>
         <div
           style={{
             display: 'flex',
             flexDirection: 'column',
-            paddingRight: 30
+            paddingRight: matches ? 30 : 0,
+            paddingLeft: matches ? 0 : 20,
+            paddingTop: matches ? 0 : 12,
+            minWidth: 0
           }}>
-          {matches ? (
-            <>
-              <h1>DAVID FISCHER {new Date().getFullYear()}</h1>
-              <h3>Software Engineer</h3>
-              {/*WEBSITE UNDER CONSTRUCTION */}
-              {/* <h3>Website Under Construction</h3> */}
-            </>
-          ) : null}
+          <h1 style={matches ? undefined : { margin: '0 0 4px', fontSize: '1.55rem', lineHeight: 1.1 }}>
+            DAVID FISCHER {new Date().getFullYear()}
+          </h1>
+          <h3 style={matches ? undefined : { margin: '0', fontSize: '0.95rem', fontWeight: 500 }}>Software Engineer</h3>
+          {/*WEBSITE UNDER CONSTRUCTION */}
+          {/* <h3>Website Under Construction</h3> */}
           <div
             style={{
               display: 'flex',
               gap: '15px',
               alignItems: 'center',
-              marginTop: matches ? '10px' : '20px',
-              marginBottom: '20px'
+              marginTop: matches ? '10px' : '8px',
+              marginBottom: matches ? '20px' : '12px'
             }}>
             <a
               href="https://www.linkedin.com/in/david-fischer-824566155/"

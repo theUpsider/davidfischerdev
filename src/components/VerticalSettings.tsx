@@ -18,11 +18,14 @@ export const VerticalSettings = ({ matches }: { matches: boolean }) => {
   return (
     <div
       style={{
-        position: 'absolute',
-        bottom: matches ? 200 : -15,
-        left: matches ? 30 : 20,
-        rotate: '-90deg',
-        transformOrigin: 'left'
+        position: matches ? 'absolute' : 'static',
+        bottom: matches ? 200 : undefined,
+        left: matches ? 30 : undefined,
+        rotate: matches ? '-90deg' : '0deg',
+        transformOrigin: matches ? 'left' : undefined,
+        padding: matches ? undefined : '12px 20px 0',
+        display: matches ? undefined : 'flex',
+        justifyContent: matches ? undefined : 'flex-end'
       }}>
       <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center' }}>
         {matches && (
