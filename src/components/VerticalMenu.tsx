@@ -52,6 +52,37 @@ export const VerticalMenu = ({
     handleHover(items.length - 1) // Set the initial position of the bar
   }, [])
 
+  if (!matches) {
+    return (
+      <nav
+        aria-label="Hauptnavigation"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '6px 14px',
+          padding: '0 20px 14px'
+        }}>
+        {[...items].reverse().map((item) => (
+          <Link
+            key={item[0]}
+            href={`/${item[0].toLowerCase() === 'home' ? '' : item[0].toLowerCase()}`}
+            target={item[0].toLowerCase() === 'blog' ? '_blank' : '_self'}
+            rel={item[0].toLowerCase() === 'blog' ? 'noopener noreferrer' : undefined}
+            style={{
+              textDecoration: 'none',
+              fontWeight: 700,
+              fontSize: '0.82rem',
+              letterSpacing: '0.02em',
+              color: theme.palette.text.primary
+            }}>
+            {item[0]}
+          </Link>
+        ))}
+      </nav>
+    )
+  }
+
   return (
     <div
       ref={boundingDiv}

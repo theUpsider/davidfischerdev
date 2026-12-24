@@ -43,7 +43,9 @@ const Projects = () => {
               alt="NodeGrade - Node-based automatic short answer grading"
               style={{
                 border: '1px solid black',
-                width: '20%'
+                width: 'clamp(140px, 24vw, 240px)',
+                maxWidth: '100%',
+                height: 'auto'
               }}
             />
             <p>
@@ -85,7 +87,9 @@ const Projects = () => {
               alt="Logic Nodes for Comfy UI"
               style={{
                 border: '1px solid black',
-                width: '20%'
+                width: 'clamp(140px, 24vw, 240px)',
+                maxWidth: '100%',
+                height: 'auto'
               }}
             />
             <p>
@@ -119,7 +123,11 @@ const Projects = () => {
               borderTop: '1px solid black'
             }}>
             <h2>VR Subway Simulator</h2>
-            <img src="/images/subway1.png" alt="VR Subway Simulator" style={{ width: '20%' }} />
+            <img
+              src="/images/subway1.png"
+              alt="VR Subway Simulator"
+              style={{ width: 'clamp(140px, 24vw, 240px)', maxWidth: '100%', height: 'auto' }}
+            />
             <p>
               Agoraphobia is a specific form of anxiety disorder in which fear is triggered by different places or
               situations, such as open spaces or crowds. The goal of the simulation is to reduce or remove the patients
@@ -163,7 +171,7 @@ const Projects = () => {
             <img
               src="/images/rtxon-vulkan-raytracing.jpg"
               alt="rtxON Vulkan ray-tracing renderer"
-              style={{ width: '20%' }}
+              style={{ width: 'clamp(140px, 24vw, 240px)', maxWidth: '100%', height: 'auto' }}
             />
             <p>rtxON was a DV project at HS Kempten and one of the early ray-tracing renderers built with Vulkan.</p>
             <a href="https://www.hs-kempten.de/fakultaet-informatik/aktuelles/artikel/raytracing-mit-vulkan-auf-nividia-rtx-1339">

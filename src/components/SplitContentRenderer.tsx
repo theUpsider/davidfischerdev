@@ -27,6 +27,35 @@ export const SplitContentRenderer: React.FC<SplitContentRendererProps> = ({
   const { theme } = useTheme()
   const splitContent = useSplitContentState()
 
+  if (!matches) {
+    return (
+      <div
+        style={{
+          flex: '0 0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          width: '100%',
+          minWidth: 0,
+          padding: '0 0 24px',
+          position: 'relative'
+        }}>
+        {!renderChildrenInline && <div style={{ display: 'none' }}>{children}</div>}
+        {renderChildrenInline ? (
+          <div style={{ paddingTop: 20 }}>{children}</div>
+        ) : (
+          <>
+            <div>{splitContent.upperContent}</div>
+            <div style={{ marginTop: 8 }}>
+              {splitContent.lowerContent || (
+                <MovingBanner text="ENGINEER // DEVELOPER // DESIGNER // RESEARCHER // CREATOR //" />
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       style={{

@@ -26,7 +26,8 @@ const About = () => {
             src={'/images/DavidFischer.webp'}
             alt="David Vincent Fischer, Software Engineer"
             style={{
-              maxWidth: '30%',
+              width: 'clamp(160px, 30vw, 300px)',
+              maxWidth: '100%',
               height: 'auto',
               marginBottom: '1rem'
             }}
