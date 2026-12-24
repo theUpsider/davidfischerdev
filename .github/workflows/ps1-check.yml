@@ -6,6 +6,9 @@ on:
     branches: [master, main]
     paths:
       - 'public/*.ps1'
+      - 'public/augustus.sh'
+      - 'public/rupert.sh'
+      - '.github/scripts/check-sh-enroll.sh'
       - '.github/scripts/check-ps1-*.ps1'
   workflow_dispatch: {}
 
@@ -29,6 +32,12 @@ jobs:
         shell: pwsh
         run: .\.github\scripts\check-ps1-enroll.ps1
 
+  sh-enroll:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Service verification of the shell scripts against a fake openclaw
+        run: bash .github/scripts/check-sh-enroll.sh
   live-oneliner:
     runs-on: windows-latest
     steps:
