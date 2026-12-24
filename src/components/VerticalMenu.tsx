@@ -1,5 +1,8 @@
 import React from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { getDictionary } from '@/content/index.mjs'
+import { localizedPath, parsePath } from '@/content/i18n.mjs'
 import { useTheme } from './ThemeProvider'
 
 /**
@@ -15,13 +18,14 @@ export const VerticalMenu = ({
   matches: boolean
 }) => {
   const { theme } = useTheme()
+  const { locale } = parsePath(usePathname() ?? '/')
   const [barPosition, setBarPosition] = React.useState(0)
   const [barLeft, setBarLeft] = React.useState(0)
   const [hoveredIndex, setHoveredIndex] = React.useState(0)
 
   // An array of items you want to be hoverable (can be dynamic)
   const items = [
-    ['AUGUSTUS', 'AI ASSISTANT - HOW TO USE IT'],
+    ['AUGUSTUS', getDictionary(locale)['rail.augustus.descriptor']],
     ['MEDIA', 'INSTAGRAM - TWITTER - FACEBOOK - YOUTUBE'],
     ['CONTACT', 'LINKEDIN - EMAIL - GITHUB - ADDRESS'],
     ['IMPRINT', 'LEGAL NOTICE - PRIVACY POLICY - TERMS OF SERVICE'],
@@ -82,7 +86,7 @@ export const VerticalMenu = ({
               color: theme.palette.text.primary,
               transform: matches ? 'rotate(0deg)' : 'rotate(-90deg)'
             }}
-            href={`/${item[0].toLowerCase() === 'home' ? '' : item[0].toLowerCase()}`}
+            href={localizedPath(`/${item[0].toLowerCase() === 'home' ? '' : item[0].toLowerCase()}`, locale)}
             target={item[0].toLowerCase() === 'blog' ? '_blank' : '_self'}
             rel={item[0].toLowerCase() === 'blog' ? 'noopener noreferrer' : undefined}>
             {matches ? <h1>{item[0]}</h1> : <h3>{item[0]}</h3>}

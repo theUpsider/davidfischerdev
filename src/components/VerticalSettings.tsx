@@ -1,6 +1,7 @@
 import { useTheme } from './ThemeProvider'
 import { darkTheme, lightTheme } from '../styles'
 import Button from './Button'
+import { LanguageSwitch } from './i18n/LanguageSwitch'
 
 export const VerticalSettings = ({ matches }: { matches: boolean }) => {
   const { theme, setTheme } = useTheme()
@@ -34,6 +35,7 @@ export const VerticalSettings = ({ matches }: { matches: boolean }) => {
             SETTINGS
           </p>
         )}
+        <LanguageSwitch />
         <Button onClick={() => toggleTheme()}>{isDark ? 'LIGHT MODE' : 'DARK MODE'}</Button>
       </div>
     </div>

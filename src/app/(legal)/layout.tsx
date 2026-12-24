@@ -1,4 +1,5 @@
 import { AppShell } from '@/components/AppShell'
+import { RootDocument } from '@/components/RootDocument'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,5 +13,9 @@ export const dynamic = 'force-dynamic'
  */
 
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
-  return <AppShell renderChildrenInline>{children}</AppShell>
+  return (
+    <RootDocument lang="en">
+      <AppShell renderChildrenInline>{children}</AppShell>
+    </RootDocument>
+  )
 }

@@ -1,9 +1,12 @@
 'use client'
 import { useEffect, useMemo } from 'react'
 import { useSplitContentDispatch } from '../components/SplitContentContext'
+import { getDictionary } from '../content/index.mjs'
 
 const Imprint = () => {
   const { setUpperContent, setLowerContent } = useSplitContentDispatch()
+
+  const augustus = getDictionary('en')
 
   const upperContent = useMemo(
     () => (
@@ -173,6 +176,11 @@ const Imprint = () => {
         </section>
 
         <section>
+          <h2>{augustus['imprint.augustus.heading']}</h2>
+          <p>{augustus['imprint.augustus.text']}</p>
+        </section>
+
+        <section>
           <h2>Contact Information</h2>
           <p>
             For any questions or concerns regarding your privacy or this Privacy Policy, please contact David Fischer
@@ -192,7 +200,7 @@ const Imprint = () => {
         </section>
       </div>
     ),
-    []
+    [augustus]
   )
 
   const lowerContent = useMemo(
