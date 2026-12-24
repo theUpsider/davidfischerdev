@@ -991,7 +991,7 @@ function Confirm-NodeService {
     Log "Warte auf den Node-Dienst ($($r.detail), ${elapsed}s von ${wait}s) ..."
     Start-Sleep -Seconds 3
   }
-  Warn "Der Node-Dienst bleibt installiert; es wurde nichts entfernt. Das Geraet nicht neu anbinden."
+  Warn "Es wurde nichts entfernt. Das Geraet nicht neu anbinden."
   Warn "Naechster Schritt: 'openclaw node status' pruefen, bei Bedarf 'openclaw node start'."
   Warn "Danach auf dem Gateway pruefen: openclaw nodes status"
   Die "Node-Dienst nach ${wait}s nicht als laufend auf $($S.EpOrigin) bestaetigt ($($r.detail))."

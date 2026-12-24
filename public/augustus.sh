@@ -93,7 +93,7 @@ TOOL_FORCE="${ENROLL_TOOL_FORCE:-0}"
 SKIP_TAILSCALE="no"
 TAILSCALE_WAIT="${ENROLL_TAILSCALE_WAIT:-600}"
 SERVICE_WAIT="${ENROLL_SERVICE_WAIT:-90}"
-case "$SERVICE_WAIT" in ''|*[!0-9]*) SERVICE_WAIT=90 ;; esac
+[[ "$SERVICE_WAIT" =~ ^[0-9]{1,4}$ ]] || SERVICE_WAIT=90
 ALL_COMMANDS="yes"
 ALL_COMMANDS_EXPLICIT="no"
 SURFACE_PREP_CHANGED="no"
@@ -710,7 +710,7 @@ confirm_node_service() {
     log "Warte auf den Node-Dienst ($state, $((now - start))s von ${SERVICE_WAIT}s) ..."
     sleep 3
   done
-  warn "Der Node-Dienst bleibt installiert; es wurde nichts entfernt. Das Geraet nicht neu anbinden."
+  warn "Es wurde nichts entfernt. Das Geraet nicht neu anbinden."
   warn "Naechster Schritt: 'openclaw node status' pruefen, bei Bedarf 'openclaw node start'."
   warn "Danach auf dem Gateway pruefen: openclaw nodes status"
   die "Node-Dienst nach ${SERVICE_WAIT}s nicht als laufend auf $EP_ORIGIN bestaetigt ($state)."

@@ -48,9 +48,14 @@ if (cmd === 'node status') {
     if (scenario === 'never' || scenario === 'wrong-host') status = 'stopped';
     if (scenario === 'unreadable') { err('status exploded'); process.exit(1); }
   }
+  const port = scenario === 'wrong-port' ? '8443' : '443';
+  const tls = scenario === 'wrong-tls' ? '--no-tls' : '--tls';
+  const programArguments = scenario === 'partial-args'
+    ? ['node', 'run', '--port', port, tls]
+    : ['node', 'run', '--host', host, '--port', port, tls];
   out(JSON.stringify({ service: {
     loaded: up,
-    command: up ? { programArguments: ['node', 'run', '--host', host, '--port', '443', '--tls'] } : null,
+    command: up ? { programArguments } : null,
     runtime: { status: status, missingUnit: !up },
   } }, null, 2));
   process.exit(0);
@@ -184,12 +189,16 @@ try {
     Invoke-Case -ScriptName $s -Name 'connect-fail-foreground' -Scenario 'connect-fail' -Extra @('--no-service') -ExpectRc 1 -ExpectConnect $true -Expect @('rc=3', 'Reason: join code expired (fake)')
     # After a successful connect: only a real endpoint contradiction may remove the node.
     Invoke-Case -ScriptName $s -Name 'service-slow' -Scenario 'slow' -ExpectRc 0 -ExpectConnect $true -Expect @('Warte auf den Node-Dienst', 'Dienst-ProgramArguments verifiziert', 'Fertig.')
-    Invoke-Case -ScriptName $s -Name 'service-never-running' -Scenario 'never' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('Warte auf den Node-Dienst', 'bleibt installiert', "'openclaw node start'", 'service-not-running')
-    Invoke-Case -ScriptName $s -Name 'service-status-unreadable' -Scenario 'unreadable' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('bleibt installiert', 'status-unreadable')
+    Invoke-Case -ScriptName $s -Name 'service-never-running' -Scenario 'never' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('von 8s', 'Es wurde nichts entfernt', "'openclaw node start'", 'service-not-running')
+    Invoke-Case -ScriptName $s -Name 'service-status-unreadable' -Scenario 'unreadable' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('Es wurde nichts entfernt', 'status-unreadable')
     Invoke-Case -ScriptName $s -Name 'service-wrong-host' -Scenario 'wrong-host' -ExpectRc 1 -ExpectConnect $true -ExpectUninstall $true -Expect @('Node wieder entfernt')
+    foreach ($wrong in @('wrong-port', 'wrong-tls')) {
+      Invoke-Case -ScriptName $s -Name "service-$wrong" -Scenario $wrong -ExpectRc 1 -ExpectConnect $true -ExpectUninstall $true -Expect @('Node wieder entfernt')
+    }
+    Invoke-Case -ScriptName $s -Name 'service-partial-args' -Scenario 'partial-args' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('Es wurde nichts entfernt', 'endpoint-unreadable')
     $tokenArgs = @('--mode', 'token')
     Invoke-Case -ScriptName $s -Name 'token-slow' -Scenario 'slow' -Extra $tokenArgs -Secret $fakeToken -ExpectRc 0 -ExpectConnect $false -Expect @('Warte auf den Node-Dienst', 'Fertig.')
-    Invoke-Case -ScriptName $s -Name 'token-never-running' -Scenario 'never' -Extra $tokenArgs -Secret $fakeToken -ServiceWait '8' -ExpectRc 1 -ExpectConnect $false -Expect @('bleibt installiert')
+    Invoke-Case -ScriptName $s -Name 'token-never-running' -Scenario 'never' -Extra $tokenArgs -Secret $fakeToken -ServiceWait '8' -ExpectRc 1 -ExpectConnect $false -Expect @('Es wurde nichts entfernt')
     Invoke-Case -ScriptName $s -Name 'token-wrong-host' -Scenario 'wrong-host' -Extra $tokenArgs -Secret $fakeToken -ExpectRc 1 -ExpectConnect $false -ExpectUninstall $true -Expect @('Node wieder entfernt')
     Invoke-Case -ScriptName $s -Name 'existing-node' -Scenario 'present' -ExpectRc 1 -ExpectConnect $false -Expect @('"decision":"reconfigure"', '"idState":"present"')
     Invoke-Case -ScriptName $s -Name 'identity-unreadable' -Scenario 'broken-identity' -ExpectRc 1 -ExpectConnect $false -Expect @('"idState":"unknown"')

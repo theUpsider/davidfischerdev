@@ -37,9 +37,14 @@ if (cmd === 'node status') {
     if (scenario === 'unreadable') process.exit(1);
   }
   const host = scenario === 'wrong-host' ? 'other.invalid' : 'example.invalid';
+  const port = scenario === 'wrong-port' ? '8443' : '443';
+  const tls = scenario === 'wrong-tls' ? '--no-tls' : '--tls';
+  const programArguments = scenario === 'partial-args'
+    ? ['node', 'run', '--port', port, tls]
+    : ['node', 'run', '--host', host, '--port', port, tls];
   out(JSON.stringify({ service: {
     loaded: up,
-    command: up ? { programArguments: ['node', 'run', '--host', host, '--port', '443', '--tls'] } : null,
+    command: up ? { programArguments } : null,
     runtime: { status: status, missingUnit: !up },
   } }));
   process.exit(0);
@@ -91,9 +96,13 @@ for s in augustus rupert; do
   for mode in join token; do
     run_case "$s" "$mode-ready" fresh "$mode" 90 0 no 'Dienst-ProgramArguments verifiziert' 'Fertig.'
     run_case "$s" "$mode-slow" slow "$mode" 90 0 no 'Warte auf den Node-Dienst' 'Fertig.'
-    run_case "$s" "$mode-never-running" never "$mode" 8 1 no 'bleibt installiert' 'service-not-running'
-    run_case "$s" "$mode-status-unreadable" unreadable "$mode" 8 1 no 'bleibt installiert' 'status-unreadable'
+    run_case "$s" "$mode-never-running" never "$mode" 8 1 no 'Es wurde nichts entfernt' 'von 8s' 'service-not-running'
+    run_case "$s" "$mode-status-unreadable" unreadable "$mode" 8 1 no 'Es wurde nichts entfernt' 'status-unreadable'
     run_case "$s" "$mode-wrong-host" wrong-host "$mode" 90 1 yes 'Node wieder entfernt'
+    run_case "$s" "$mode-wrong-port" wrong-port "$mode" 90 1 yes 'Node wieder entfernt'
+    run_case "$s" "$mode-wrong-tls" wrong-tls "$mode" 90 1 yes 'Node wieder entfernt'
+    run_case "$s" "$mode-partial-args" partial-args "$mode" 8 1 no 'Es wurde nichts entfernt' 'endpoint-unreadable'
+    run_case "$s" "$mode-oversized-wait" slow "$mode" 99999999999999999999 0 no 'von 90s' 'Fertig.'
   done
 done
 
