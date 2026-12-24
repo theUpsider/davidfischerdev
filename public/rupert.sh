@@ -93,6 +93,8 @@ OPENCLAW_VERSION="${ENROLL_OPENCLAW_VERSION:-$DEFAULT_OPENCLAW_VERSION}"
 TOOL_FORCE="${ENROLL_TOOL_FORCE:-0}"
 SKIP_TAILSCALE="no"
 TAILSCALE_WAIT="${ENROLL_TAILSCALE_WAIT:-600}"
+SERVICE_WAIT="${ENROLL_SERVICE_WAIT:-90}"
+[[ "$SERVICE_WAIT" =~ ^[0-9]{1,4}$ ]] || SERVICE_WAIT=90
 ALL_COMMANDS="yes"
 ALL_COMMANDS_EXPLICIT="no"
 SURFACE_PREP_CHANGED="no"
@@ -165,7 +167,8 @@ For a locked-down device, pass: --no-extra-tools --safe-commands --no-session-ho
   -h | --help              This help
 
 Env overrides: ENROLL_OPENCLAW_VERSION, ENROLL_DISPLAY_NAME, ENROLL_TOOL_FORCE,
-ENROLL_TAILSCALE_WAIT, ENROLL_NVM_INSTALL_SHA256.
+ENROLL_TAILSCALE_WAIT, ENROLL_NVM_INSTALL_SHA256,
+ENROLL_SERVICE_WAIT (Sekunden auf den Node-Dienst, Default 90).
 
 Piped one-liner (e.g. 'curl -fsSL <url> | bash'): when stdin is not a TTY the
 confirmation, secret and sudo password prompts read the controlling terminal
@@ -678,17 +681,42 @@ parse_join_url() {
   return 0
 }
 
-verify_service_endpoint() {
+# One status read: prints ok, mismatch (a PRESENT host/port/TLS value differs) or a pending reason.
+service_endpoint_state() {
   local d sfile rc res
   d="$(mktemp -d)"; chmod 700 "$d"; sfile="$d/s.json"
   rc=0; openclaw node status --json >"$sfile" 2>/dev/null || rc=$?
-  res="$(EXPECT_HOST="$EP_HOST" EXPECT_PORT="$EP_PORT" EXPECT_TLS="$EP_TLS" NODE_ENROLL_SFILE="$sfile" node -e 'const fs=require("fs");let st=null;try{st=JSON.parse(fs.readFileSync(process.env.NODE_ENROLL_SFILE,"utf8"))}catch(e){}if(!st||!st.service){process.stdout.write("status-unreadable");process.exit(1)}const s=st.service;const a=(s.command&&Array.isArray(s.command.programArguments))?s.command.programArguments:[];const v=(n)=>{const i=a.indexOf(n);return i>=0?a[i+1]:undefined};const h=(n)=>a.indexOf(n)>=0;if(s.loaded!==true){process.stdout.write("not-loaded");process.exit(1)}const host=String(v("--host")||"").toLowerCase();const port=String(v("--port")||"");const tls=h("--no-tls")?false:(h("--tls")||h("--tls-fingerprint")?true:null);const rt=s.runtime||{};const running=(String(rt.status||"")==="running")&&(rt.missingUnit!==true);const eh=String(process.env.EXPECT_HOST||"").toLowerCase();const ep=String(process.env.EXPECT_PORT||"");const et=process.env.EXPECT_TLS==="yes";if(host!==eh||port!==ep||tls!==et){process.stdout.write("endpoint-mismatch");process.exit(1)}if(!running){process.stdout.write("service-not-running");process.exit(1)}process.stdout.write("ok");process.exit(0);' 2>/dev/null)" || true
+  res="status-unreadable"
+  if [ "$rc" -eq 0 ]; then
+    res="$(EXPECT_HOST="$EP_HOST" EXPECT_PORT="$EP_PORT" EXPECT_TLS="$EP_TLS" NODE_ENROLL_SFILE="$sfile" node -e 'const fs=require("fs");let st=null;try{st=JSON.parse(fs.readFileSync(process.env.NODE_ENROLL_SFILE,"utf8"))}catch(e){}const out=(x)=>{process.stdout.write(x);process.exit(0)};if(!st||!st.service)out("status-unreadable");const s=st.service;const a=(s.command&&Array.isArray(s.command.programArguments))?s.command.programArguments:[];const v=(n)=>{const i=a.indexOf(n);return i>=0?a[i+1]:undefined};const h=(n)=>a.indexOf(n)>=0;const host=v("--host"),port=v("--port");const tls=h("--no-tls")?false:(h("--tls")||h("--tls-fingerprint")?true:null);const eh=String(process.env.EXPECT_HOST||"").toLowerCase();const ep=String(process.env.EXPECT_PORT||"");const et=process.env.EXPECT_TLS==="yes";if((host!==undefined&&String(host).toLowerCase()!==eh)||(port!==undefined&&String(port)!==ep)||(tls!==null&&tls!==et))out("mismatch");if(host===undefined||port===undefined||tls===null)out("endpoint-unreadable");if(s.loaded!==true)out("not-loaded");const rt=s.runtime||{};if(String(rt.status||"")!=="running"||rt.missingUnit===true)out("service-not-running");out("ok");' 2>/dev/null)" || res="status-unreadable"
+  fi
   rm -rf "$d"
-  [ "$rc" -eq 0 ] || { warn "Dienststatus nach Installation nicht lesbar."; return 1; }
-  case "$res" in
-    ok) return 0 ;;
-    *) warn "Dienst-Verifikation: $res"; return 1 ;;
-  esac
+  printf '%s' "$res"
+}
+
+# Wait for the freshly installed service. The join code is used up and the device is paired at
+# this point, so ONLY a real endpoint contradiction removes the node. A slow or unreadable
+# service stays installed and the script ends with an error and the next step.
+confirm_node_service() {
+  local start now state
+  start="$(date +%s)"
+  while :; do
+    state="$(service_endpoint_state)"
+    case "$state" in
+      ok) log "Verbundener Endpoint = $EP_ORIGIN (Dienst-ProgramArguments verifiziert)."; return 0 ;;
+      mismatch)
+        openclaw node uninstall >/dev/null 2>&1 || die "Der Node-Dienst zeigt nicht auf $EP_ORIGIN, und 'openclaw node uninstall' ist fehlgeschlagen -- bitte manuell ausfuehren."
+        die "Der Node-Dienst zeigt nicht auf $EP_ORIGIN -- Node wieder entfernt. Gateway-Eintrag ggf. mit 'openclaw nodes remove' bereinigen." ;;
+    esac
+    now="$(date +%s)"
+    [ $((now - start)) -lt "$SERVICE_WAIT" ] || break
+    log "Warte auf den Node-Dienst ($state, $((now - start))s von ${SERVICE_WAIT}s) ..."
+    sleep 3
+  done
+  warn "Es wurde nichts entfernt. Das Geraet nicht neu anbinden."
+  warn "Naechster Schritt: 'openclaw node status' pruefen, bei Bedarf 'openclaw node start'."
+  warn "Danach auf dem Gateway pruefen: openclaw nodes status"
+  die "Node-Dienst nach ${SERVICE_WAIT}s nicht als laufend auf $EP_ORIGIN bestaetigt ($state)."
 }
 
 verify_foreground_endpoint() {
@@ -732,12 +760,7 @@ enroll_join() {
     secret=""
     [ "$rc" -eq 0 ] || die "openclaw connect fehlgeschlagen (rc=$rc)."
     openclaw node start >/dev/null 2>&1 || true
-    if verify_service_endpoint; then
-      log "Verbundener Endpoint = $EP_ORIGIN (Dienst-ProgramArguments verifiziert)."
-    else
-      openclaw node uninstall >/dev/null 2>&1 || true
-      die "Nach der Installation passt der verbundene Endpoint nicht zu $EP_ORIGIN -- Node wieder entfernt. Gateway-Eintrag ggf. mit 'openclaw nodes remove' bereinigen."
-    fi
+    confirm_node_service
     if linger_enabled; then
       log "Linger aktiv -- Boot-Eignung: Dienst kann ohne Login starten (kein Beweis fuer pre-login-Konnektivitaet)."
     else
@@ -770,8 +793,8 @@ enroll_token() {
     log "Installiere Node-Dienst ..."
     OPENCLAW_GATEWAY_TOKEN="$secret" openclaw node install "${args[@]}" || die "openclaw node install fehlgeschlagen."
     secret=""
-    openclaw node start || die "openclaw node start fehlgeschlagen."
-    verify_service_endpoint || die "Nach der Installation passt der Dienst nicht zu $EP_ORIGIN."
+    openclaw node start || warn "openclaw node start meldet einen Fehler -- pruefe den Dienststatus."
+    confirm_node_service
     if linger_enabled; then
       log "Linger aktiv -- Boot-Eignung (kein Beweis fuer pre-login-Konnektivitaet)."
     else

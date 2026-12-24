@@ -38,13 +38,29 @@ if (cmd === 'node identity') {
 if (cmd === 'node status') {
   if (!args.includes('--json')) { out('Service: fake'); process.exit(0); }
   const up = fs.existsSync(connected);
+  let status = up ? 'running' : 'stopped';
+  const host = scenario === 'wrong-host' ? 'other.invalid' : 'example.invalid';
+  if (up) {
+    const counter = path.join(dir, 'status-reads');
+    fs.appendFileSync(counter, 'x');
+    const reads = fs.readFileSync(counter, 'utf8').length;
+    if (scenario === 'slow' && reads <= 3) status = 'unknown';
+    if (scenario === 'never' || scenario === 'wrong-host') status = 'stopped';
+    if (scenario === 'unreadable') { err('status exploded'); process.exit(1); }
+  }
+  const port = scenario === 'wrong-port' ? '8443' : '443';
+  const tls = scenario === 'wrong-tls' ? '--no-tls' : '--tls';
+  const programArguments = scenario === 'partial-args'
+    ? ['node', 'run', '--port', port, tls]
+    : ['node', 'run', '--host', host, '--port', port, tls];
   out(JSON.stringify({ service: {
     loaded: up,
-    command: up ? { programArguments: ['node', 'run', '--host', 'example.invalid', '--port', '443', '--tls'] } : null,
-    runtime: { status: up ? 'running' : 'stopped', missingUnit: !up },
+    command: up ? { programArguments } : null,
+    runtime: { status: status, missingUnit: !up },
   } }, null, 2));
   process.exit(0);
 }
+if (cmd === 'node install') { fs.writeFileSync(connected, '1'); process.exit(0); }
 if (args[0] === 'connect') {
   const target = fs.readFileSync(args[args.indexOf('--target-file') + 1], 'utf8');
   if (scenario === 'connect-fail') {
@@ -84,13 +100,14 @@ $script:failed = 0
 function Invoke-Case {
   param(
     [string]$ScriptName, [string]$Name, [string]$Scenario, [string[]]$Extra = @(),
-    [int]$ExpectRc, [string[]]$Expect = @(), [bool]$ExpectConnect
+    [int]$ExpectRc, [string[]]$Expect = @(), [bool]$ExpectConnect,
+    [bool]$ExpectUninstall = $false, [string]$Secret = $joinUrl, [string]$ServiceWait = ''
   )
   $dir = Join-Path $work ("{0}-{1}" -f $ScriptName, $Name)
   $tmp = Join-Path $dir 'tmp'
   New-Item -ItemType Directory -Path $tmp -Force | Out-Null
   $secretFile = Join-Path $dir 'secret'
-  [System.IO.File]::WriteAllText($secretFile, $joinUrl)
+  [System.IO.File]::WriteAllText($secretFile, $Secret)
   $argv = @('--enroll-only', '--no-reachability-check', '--skip-tailscale', '--yes',
     '--gateway-url', 'https://example.invalid', '--secret-file', $secretFile) + $Extra
 
@@ -102,6 +119,7 @@ function Invoke-Case {
   $env:FAKE_OC_SCENARIO = $Scenario
   $env:FAKE_OC_TOKEN = $fakeToken
   $env:FAKE_OC_OPAQUE = $opaque
+  $env:ENROLL_SERVICE_WAIT = $ServiceWait
   $oldEap = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
@@ -112,6 +130,7 @@ function Invoke-Case {
     $env:PATH = $saved.PATH
     $env:TEMP = $saved.TEMP
     $env:TMP = $saved.TMP
+    $env:ENROLL_SERVICE_WAIT = ''
   }
 
   $problems = @()
@@ -122,8 +141,10 @@ function Invoke-Case {
   if (Test-Path -LiteralPath $log) { $calls = [System.IO.File]::ReadAllText($log) }
   $didConnect = $calls -match '(?m)^connect '
   if ($didConnect -ne $ExpectConnect) { $problems += "connect called=$didConnect, expected $ExpectConnect" }
+  $didUninstall = $calls -match '(?m)^node uninstall'
+  if ($didUninstall -ne $ExpectUninstall) { $problems += "uninstall called=$didUninstall, expected $ExpectUninstall" }
   # Secret boundary, every case: nothing secret in the output or in argv.
-  foreach ($s in @($joinUrl, $code, $fakeToken, $opaque)) {
+  foreach ($s in @($joinUrl, $code, $fakeToken, $opaque, $Secret)) {
     if ($text.ToLower().Contains($s.ToLower())) { $problems += 'SECRET in output' }
     if ($calls.ToLower().Contains($s.ToLower())) { $problems += 'SECRET in argv' }
   }
@@ -166,6 +187,19 @@ try {
     Invoke-Case -ScriptName $s -Name 'foreground' -Scenario 'fresh' -Extra @('--no-service') -ExpectRc 0 -ExpectConnect $true -Expect @('Vordergrund verbunden', 'Fertig.')
     Invoke-Case -ScriptName $s -Name 'connect-fail-service' -Scenario 'connect-fail' -ExpectRc 1 -ExpectConnect $true -Expect @('rc=3', 'Reason: join code expired (fake)')
     Invoke-Case -ScriptName $s -Name 'connect-fail-foreground' -Scenario 'connect-fail' -Extra @('--no-service') -ExpectRc 1 -ExpectConnect $true -Expect @('rc=3', 'Reason: join code expired (fake)')
+    # After a successful connect: only a real endpoint contradiction may remove the node.
+    Invoke-Case -ScriptName $s -Name 'service-slow' -Scenario 'slow' -ExpectRc 0 -ExpectConnect $true -Expect @('Warte auf den Node-Dienst', 'Dienst-ProgramArguments verifiziert', 'Fertig.')
+    Invoke-Case -ScriptName $s -Name 'service-never-running' -Scenario 'never' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('von 8s', 'Es wurde nichts entfernt', "'openclaw node start'", 'service-not-running')
+    Invoke-Case -ScriptName $s -Name 'service-status-unreadable' -Scenario 'unreadable' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('Es wurde nichts entfernt', 'status-unreadable')
+    Invoke-Case -ScriptName $s -Name 'service-wrong-host' -Scenario 'wrong-host' -ExpectRc 1 -ExpectConnect $true -ExpectUninstall $true -Expect @('Node wieder entfernt')
+    foreach ($wrong in @('wrong-port', 'wrong-tls')) {
+      Invoke-Case -ScriptName $s -Name "service-$wrong" -Scenario $wrong -ExpectRc 1 -ExpectConnect $true -ExpectUninstall $true -Expect @('Node wieder entfernt')
+    }
+    Invoke-Case -ScriptName $s -Name 'service-partial-args' -Scenario 'partial-args' -ServiceWait '8' -ExpectRc 1 -ExpectConnect $true -Expect @('Es wurde nichts entfernt', 'endpoint-unreadable')
+    $tokenArgs = @('--mode', 'token')
+    Invoke-Case -ScriptName $s -Name 'token-slow' -Scenario 'slow' -Extra $tokenArgs -Secret $fakeToken -ExpectRc 0 -ExpectConnect $false -Expect @('Warte auf den Node-Dienst', 'Fertig.')
+    Invoke-Case -ScriptName $s -Name 'token-never-running' -Scenario 'never' -Extra $tokenArgs -Secret $fakeToken -ServiceWait '8' -ExpectRc 1 -ExpectConnect $false -Expect @('Es wurde nichts entfernt')
+    Invoke-Case -ScriptName $s -Name 'token-wrong-host' -Scenario 'wrong-host' -Extra $tokenArgs -Secret $fakeToken -ExpectRc 1 -ExpectConnect $false -ExpectUninstall $true -Expect @('Node wieder entfernt')
     Invoke-Case -ScriptName $s -Name 'existing-node' -Scenario 'present' -ExpectRc 1 -ExpectConnect $false -Expect @('"decision":"reconfigure"', '"idState":"present"')
     Invoke-Case -ScriptName $s -Name 'identity-unreadable' -Scenario 'broken-identity' -ExpectRc 1 -ExpectConnect $false -Expect @('"idState":"unknown"')
   }

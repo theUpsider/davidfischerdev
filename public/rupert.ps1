@@ -201,7 +201,7 @@ For a locked-down device, pass: --no-extra-tools --safe-commands --no-session-ho
   -h | --help              This help
 
 Env overrides: ENROLL_OPENCLAW_VERSION, ENROLL_DISPLAY_NAME, ENROLL_TOOL_FORCE,
-ENROLL_TAILSCALE_WAIT.
+ENROLL_TAILSCALE_WAIT, ENROLL_SERVICE_WAIT (Sekunden auf den Node-Dienst, Default 90).
 
 Windows PowerShell notes: run in an elevated PowerShell (Administrator). Use
   powershell -NoProfile -ExecutionPolicy Bypass -File .\rupert.ps1 [options]
@@ -940,42 +940,61 @@ function Parse-JoinUrl([string]$url) {
   return $true
 }
 
-function Test-ServiceEndpoint {
-  $d = New-PrivateTempDir
-  try {
-    $sr = Invoke-Native 'openclaw' @('node', 'status', '--json')
-    $sRc = $sr.Rc
-    $json = $sr.Out -join "`n"
-    if ($sRc -ne 0 -or $json.Trim() -eq '') { Warn "Dienststatus nach Installation nicht lesbar."; return $false }
-    $st = $null
-    try { $st = $json | ConvertFrom-Json } catch { $st = $null }
-    $svc = Get-JsonProp $st 'service'
-    if ($null -eq $svc) { Warn "Dienst-Verifikation: status-unreadable"; return $false }
-    $cmd = Get-JsonProp $svc 'command'
-    $pa = Get-JsonProp $cmd 'programArguments'
-    $argsArr = @()
-    if ($null -ne $pa) { $argsArr = @($pa) }
-    if ((Get-JsonProp $svc 'loaded') -ne $true) { Warn "Dienst-Verifikation: not-loaded"; return $false }
-    $hv = Get-ArgValue $argsArr '--host'
-    $hostVal = ''
-    if ($null -ne $hv) { $hostVal = $hv.ToLower() }
-    $pv = Get-ArgValue $argsArr '--port'
-    $portVal = ''
-    if ($null -ne $pv) { $portVal = $pv }
-    $tlsVal = $null
-    if (Test-ArgHas $argsArr '--no-tls') { $tlsVal = $false }
-    elseif ((Test-ArgHas $argsArr '--tls') -or (Test-ArgHas $argsArr '--tls-fingerprint')) { $tlsVal = $true }
-    $rt = Get-JsonProp $svc 'runtime'
-    $rtStatus = [string](Get-JsonProp $rt 'status')
-    $running = ($rtStatus -eq 'running') -and ((Get-JsonProp $rt 'missingUnit') -ne $true)
-    if ($hostVal -ne $S.EpHost.ToLower() -or $portVal -ne $S.EpPort -or -not (($tlsVal -is [bool]) -and ($tlsVal -eq ($S.EpTls -eq 'yes')))) {
-      Warn "Dienst-Verifikation: endpoint-mismatch"; return $false
-    }
-    if (-not $running) { Warn "Dienst-Verifikation: service-not-running"; return $false }
-    return $true
-  } finally {
-    try { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+# One status read. state: ok | mismatch (a PRESENT host/port/TLS value differs) | pending.
+function Get-ServiceEndpointState {
+  $sr = Invoke-Native 'openclaw' @('node', 'status', '--json')
+  $st = $null
+  if ($sr.Rc -eq 0) { try { $st = ($sr.Out -join "`n") | ConvertFrom-Json } catch { $st = $null } }
+  $svc = Get-JsonProp $st 'service'
+  if ($null -eq $svc) { return @{ state = 'pending'; detail = 'status-unreadable' } }
+  $cmd = Get-JsonProp $svc 'command'
+  $pa = Get-JsonProp $cmd 'programArguments'
+  $argsArr = @()
+  if ($null -ne $pa) { $argsArr = @($pa) }
+  $hv = Get-ArgValue $argsArr '--host'
+  $pv = Get-ArgValue $argsArr '--port'
+  $tlsVal = $null
+  if (Test-ArgHas $argsArr '--no-tls') { $tlsVal = $false }
+  elseif ((Test-ArgHas $argsArr '--tls') -or (Test-ArgHas $argsArr '--tls-fingerprint')) { $tlsVal = $true }
+  if (($null -ne $hv -and $hv.ToLower() -ne $S.EpHost.ToLower()) -or
+      ($null -ne $pv -and $pv -ne $S.EpPort) -or
+      ($null -ne $tlsVal -and $tlsVal -ne ($S.EpTls -eq 'yes'))) {
+    return @{ state = 'mismatch'; detail = 'endpoint-mismatch' }
   }
+  if ($null -eq $hv -or $null -eq $pv -or $null -eq $tlsVal) { return @{ state = 'pending'; detail = 'endpoint-unreadable' } }
+  if ((Get-JsonProp $svc 'loaded') -ne $true) { return @{ state = 'pending'; detail = 'not-loaded' } }
+  $rt = Get-JsonProp $svc 'runtime'
+  $running = ([string](Get-JsonProp $rt 'status') -eq 'running') -and ((Get-JsonProp $rt 'missingUnit') -ne $true)
+  if (-not $running) { return @{ state = 'pending'; detail = 'service-not-running' } }
+  return @{ state = 'ok'; detail = 'running' }
+}
+
+# Wait for the freshly installed service. The join code is used up and the device is paired at
+# this point, so ONLY a real endpoint contradiction removes the node. A slow or unreadable
+# service stays installed and the script ends with an error and the next step.
+function Confirm-NodeService {
+  $wait = 90
+  $cfg = EnvOr 'ENROLL_SERVICE_WAIT' ''
+  if ($cfg -match '^[0-9]{1,4}$') { $wait = [int]$cfg }
+  $start = [DateTime]::UtcNow
+  while ($true) {
+    $r = Get-ServiceEndpointState
+    if ($r.state -eq 'ok') { Log "Verbundener Endpoint = $($S.EpOrigin) (Dienst-ProgramArguments verifiziert)."; return }
+    if ($r.state -eq 'mismatch') {
+      if ((Invoke-Native 'openclaw' @('node', 'uninstall')).Rc -ne 0) {
+        Die "Der Node-Dienst zeigt nicht auf $($S.EpOrigin), und 'openclaw node uninstall' ist fehlgeschlagen -- bitte manuell ausfuehren."
+      }
+      Die "Der Node-Dienst zeigt nicht auf $($S.EpOrigin) -- Node wieder entfernt. Gateway-Eintrag ggf. mit 'openclaw nodes remove' bereinigen."
+    }
+    $elapsed = [int][Math]::Floor(([DateTime]::UtcNow - $start).TotalSeconds)
+    if ($elapsed -ge $wait) { break }
+    Log "Warte auf den Node-Dienst ($($r.detail), ${elapsed}s von ${wait}s) ..."
+    Start-Sleep -Seconds 3
+  }
+  Warn "Es wurde nichts entfernt. Das Geraet nicht neu anbinden."
+  Warn "Naechster Schritt: 'openclaw node status' pruefen, bei Bedarf 'openclaw node start'."
+  Warn "Danach auf dem Gateway pruefen: openclaw nodes status"
+  Die "Node-Dienst nach ${wait}s nicht als laufend auf $($S.EpOrigin) bestaetigt ($($r.detail))."
 }
 
 function Test-ForegroundEndpoint([string]$logf) {
@@ -1024,12 +1043,7 @@ function Invoke-EnrollJoin {
     }
     $S.Secret = ''
     [void](Invoke-Native 'openclaw' @('node', 'start'))
-    if (Test-ServiceEndpoint) {
-      Log "Verbundener Endpoint = $($S.EpOrigin) (Dienst-ProgramArguments verifiziert)."
-    } else {
-      [void](Invoke-Native 'openclaw' @('node', 'uninstall'))
-      Die "Nach der Installation passt der verbundene Endpoint nicht zu $($S.EpOrigin) -- Node wieder entfernt. Gateway-Eintrag ggf. mit 'openclaw nodes remove' bereinigen."
-    }
+    Confirm-NodeService
   } else {
     $res = Invoke-Native 'openclaw' $connectArgs -LogPath $logf -Echo
     $S.Secret = ''
@@ -1056,8 +1070,8 @@ function Invoke-EnrollToken {
     if ($LASTEXITCODE -ne 0) { Die "openclaw node install fehlgeschlagen." }
     $S.Secret = ''
     Invoke-NativeConsole 'openclaw' @('node', 'start')
-    if ($LASTEXITCODE -ne 0) { Die "openclaw node start fehlgeschlagen." }
-    if (-not (Test-ServiceEndpoint)) { Die "Nach der Installation passt der Dienst nicht zu $($S.EpOrigin)." }
+    if ($LASTEXITCODE -ne 0) { Warn "openclaw node start meldet einen Fehler -- pruefe den Dienststatus." }
+    Confirm-NodeService
   } else {
     Log "Kein Dienst -> Vordergrund (laeuft bis Strg+C)."
     $old = $env:OPENCLAW_GATEWAY_TOKEN
