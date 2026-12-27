@@ -81,6 +81,17 @@ const Projects = () => {
             style={{
               borderTop: '1px solid black'
             }}>
+            <h2>OpenReview</h2>
+            <p>
+              A TypeScript plugin for OpenClaw that lets you annotate documents, give spoken feedback and track
+              revisions across versions.
+            </p>
+            <a href="https://github.com/theUpsider/OpenReview">GitHub Repository</a>
+          </div>
+          <div
+            style={{
+              borderTop: '1px solid black'
+            }}>
             <h2>Logic Nodes for Comfy UI (+230 ⭐)</h2>
             <img
               src="/images/comfylogic.png"
