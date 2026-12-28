@@ -3,6 +3,7 @@ import { BlogThemeProvider } from '@/components/Blog/BlogThemeProvider'
 import { BlogHeader } from '@/components/Blog/BlogHeader'
 import { isAuthenticated } from '@/app/actions/authActions'
 import Breadcrumbs from '@/components/Breadcrumbs'
+import { RootDocument } from '@/components/RootDocument'
 
 export const metadata = {
   title: 'Blog | David Fischer',
@@ -16,14 +17,16 @@ export default async function BlogLayout({ children }: { children: React.ReactNo
   const isAdmin = await isAuthenticated()
 
   return (
-    <BlogThemeProvider>
-      <div className="blog-container">
-        <BlogHeader isAdmin={isAdmin} />
-        <main className="blog-main">
-          <Breadcrumbs />
-          {children}
-        </main>
-      </div>
-    </BlogThemeProvider>
+    <RootDocument lang="en">
+      <BlogThemeProvider>
+        <div className="blog-container">
+          <BlogHeader isAdmin={isAdmin} />
+          <main className="blog-main">
+            <Breadcrumbs />
+            {children}
+          </main>
+        </div>
+      </BlogThemeProvider>
+    </RootDocument>
   )
 }

@@ -65,27 +65,7 @@ export const metadata: Metadata = {
   }
 }
 
+// `<html>` is rendered one level down (RootDocument), so that each route group can set its language.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <head>
-        <link rel="alternate" type="application/rss+xml" title="David Fischer Blog RSS Feed" href="/feed.xml" />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              '@context': 'https://schema.org',
-              '@type': 'Person',
-              name: 'David Fischer',
-              url: 'https://davidfischer.dev',
-              jobTitle: 'Software Engineer',
-              description: 'Software Engineer specializing in web development, AI, and system architecture',
-              sameAs: ['https://github.com/theUpsider', 'https://linkedin.com/in/david-fischer-824566155']
-            })
-          }}
-        />
-      </head>
-      <body>{children}</body>
-    </html>
-  )
+  return children
 }

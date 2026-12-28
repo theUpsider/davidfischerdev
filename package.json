@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "ESLINT_USE_FLAT_CONFIG=false eslint . --ext .js,.jsx,.ts,.tsx",
-    "test": "echo \"No tests configured\" && exit 0",
+    "test": "node --test scripts/tests/unit/*.test.mjs",
     "docker:build": "docker build -t davidfischerdev-frontend .",
     "docker:run": "docker run -p 3000:3000 davidfischerdev-frontend",
     "docker:pull": "docker pull ghcr.io/theUpsider/davidfischerdev:latest",
